@@ -75,8 +75,18 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int GetClassNameW(nint hWnd, char* className, int maxCount);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetClientRect")]
+    internal static partial int GetClientRect(nint hWnd, out NativeRect rect);
+
+    [LibraryImport("user32.dll", EntryPoint = "ScreenToClient")]
+    internal static partial int ScreenToClient(nint hWnd, ref Point32 point);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetDpiForWindow")]
+    internal static partial uint GetDpiForWindow(nint hWnd);
+
     internal const uint WmSetCursor = 0x0020;
     internal const int IdcIbeam = 32513;
+    internal const int IdcArrow = 32512;
 
     internal static bool IsOverMonacEditor()
     {
@@ -96,6 +106,61 @@ internal static unsafe partial class Win32Native
             return false;
         }
         return new ReadOnlySpan<char>(buffer, len).SequenceEqual("MonacEditor");
+    }
+
+    /// <summary>True when the cursor is over the monac text area (not over its scrollbar strip).</summary>
+    internal static bool IsOverMonacTextArea()
+    {
+        if (GetCursorPos(out Point32 pt) == 0)
+        {
+            return false;
+        }
+        nint hwnd = WindowFromPoint(pt);
+        if (hwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+        char* buffer = stackalloc char[64];
+        int len = GetClassNameW(hwnd, buffer, 64);
+        if (len <= 0 || !new ReadOnlySpan<char>(buffer, len).SequenceEqual("MonacEditor"))
+        {
+            return false;
+        }
+        if (ScreenToClient(hwnd, ref pt) == 0 || GetClientRect(hwnd, out NativeRect rc) == 0)
+        {
+            return true;
+        }
+        int width = rc.Right - rc.Left;
+        int height = rc.Bottom - rc.Top;
+        if (width <= 0 || height <= 0)
+        {
+            return true;
+        }
+        uint dpi = 96;
+        try
+        {
+            uint queried = GetDpiForWindow(hwnd);
+            if (queried >= 48 && queried <= 480)
+            {
+                dpi = queried;
+            }
+        }
+        catch
+        {
+            dpi = 96;
+        }
+        double scale = dpi / 96.0;
+        int sbPx = (int)Math.Ceiling(12.0 * scale) + 2;
+        int hbarPx = (int)Math.Ceiling(12.0 * scale);
+        if (pt.X >= width - sbPx)
+        {
+            return false;
+        }
+        if (pt.Y >= height - hbarPx && pt.Y <= height)
+        {
+            return false;
+        }
+        return true;
     }
 
     [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]

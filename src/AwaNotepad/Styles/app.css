@@ -476,3 +476,155 @@
     font-size: 13px;
     color: var(--fg);
 }
+
+.dialog-section {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
+
+/* File explorer sidebar */
+.sidebar {
+    width: 252px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--toolbar-bg);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+}
+
+.sidebar-header {
+    height: 32px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding-left: 10px;
+    padding-right: 4px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.sidebar-title {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.sidebar-icon-btn {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    border-radius: 3px;
+    cursor: pointer;
+    margin-left: 2px;
+}
+
+.sidebar-icon-btn:hover {
+    background: var(--button-hover);
+}
+
+.sidebar-icon {
+    font-family: "Segoe MDL2 Assets";
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.sidebar-root-text {
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 6px;
+    padding-bottom: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.sidebar-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-top: 2px;
+    padding-bottom: 4px;
+}
+
+.sidebar-row {
+    height: 24px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.sidebar-row:hover {
+    background: var(--button-hover);
+}
+
+.sidebar-row-active {
+    background: var(--button-active);
+}
+
+.sidebar-chevron {
+    width: 18px;
+    font-size: 13px;
+    color: var(--muted);
+    flex-shrink: 0;
+}
+
+.sidebar-row-icon {
+    font-family: "Segoe MDL2 Assets";
+    font-size: 14px;
+    color: var(--muted);
+    margin-right: 5px;
+    flex-shrink: 0;
+}
+
+.sidebar-row-text {
+    font-size: 12px;
+    color: var(--fg);
+    overflow: hidden;
+}
+
+.sidebar-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px 12px;
+}
+
+.sidebar-empty-text {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+}
+
+.sidebar-open-btn {
+    height: 28px;
+    padding-left: 12px;
+    padding-right: 12px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    cursor: pointer;
+}
+
+.sidebar-open-text {
+    font-size: 12px;
+    color: #ffffff;
+}

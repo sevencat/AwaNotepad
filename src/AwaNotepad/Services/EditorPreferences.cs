@@ -24,6 +24,8 @@ public sealed class EditorPreferences
     public bool ShowLineNumbers { get; set; } = true;
     public bool ShowIndentGuides { get; set; } = true;
     public bool ShowToolbar { get; set; } = true;
+    public bool ShowSidebar { get; set; } = true;
+    public string SidebarRoot { get; set; } = string.Empty;
     public IReadOnlyList<string> RecentFiles => _recentFiles;
 
     /// <summary>Optional override used by tests so they never touch the real user profile.</summary>
@@ -104,6 +106,12 @@ public sealed class EditorPreferences
             case "showtoolbar":
                 ShowToolbar = ParseBool(value, ShowToolbar);
                 break;
+            case "showsidebar":
+                ShowSidebar = ParseBool(value, ShowSidebar);
+                break;
+            case "sidebarroot":
+                SidebarRoot = value;
+                break;
             case "recent":
                 _recentFiles.Clear();
                 foreach (string item in value.Split('|', StringSplitOptions.RemoveEmptyEntries))
@@ -151,6 +159,8 @@ public sealed class EditorPreferences
             sb.AppendLine("ShowLineNumbers=" + (ShowLineNumbers ? "1" : "0"));
             sb.AppendLine("ShowIndentGuides=" + (ShowIndentGuides ? "1" : "0"));
             sb.AppendLine("ShowToolbar=" + (ShowToolbar ? "1" : "0"));
+            sb.AppendLine("ShowSidebar=" + (ShowSidebar ? "1" : "0"));
+            sb.AppendLine("SidebarRoot=" + SidebarRoot);
             sb.AppendLine("Recent=" + string.Join("|", _recentFiles));
             File.WriteAllText(SettingsPath, sb.ToString(), new UTF8Encoding(false));
         }

@@ -105,6 +105,9 @@ public class HeadlessUiTests
             Assert.Contains("界面语言", zh);
             Assert.Contains("中文", zh);
             Assert.Contains("English", zh);
+            Assert.Contains("资源管理器右键菜单", zh);
+            Assert.Contains("添加到文件右键菜单", zh);
+            Assert.Contains("添加到文件夹右键菜单", zh);
 
             Localization.SetLanguage(Localization.EnUsCode);
             ui.Pump(3);

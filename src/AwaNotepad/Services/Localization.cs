@@ -34,6 +34,7 @@ public static class Localization
 
         ["menu.file.newTab"] = "新建标签页(&N)\tCtrl+N",
         ["menu.file.open"] = "打开(&O)...\tCtrl+O",
+        ["menu.file.openFolder"] = "打开文件夹(&F)...\tCtrl+Shift+O",
         ["menu.file.save"] = "保存(&S)\tCtrl+S",
         ["menu.file.saveAs"] = "另存为(&A)...\tF6",
         ["menu.file.revert"] = "重新加载(&R)\tF5",
@@ -78,6 +79,7 @@ public static class Localization
         ["menu.view.lineNumbers"] = "显示行号(&N)\tCtrl+Shift+N",
         ["menu.view.indentGuides"] = "显示缩进参考线(&G)\tCtrl+Shift+G",
         ["menu.view.showToolbar"] = "显示工具栏(&T)\tCtrl+F11",
+        ["menu.view.showSidebar"] = "显示侧边栏(&S)\tCtrl+Shift+B",
         ["menu.view.zoomIn"] = "放大(&I)\tCtrl++",
         ["menu.view.zoomOut"] = "缩小(&O)\tCtrl+-",
         ["menu.view.resetZoom"] = "重置缩放(&R)\tCtrl+0",
@@ -102,6 +104,8 @@ public static class Localization
 
         ["toolbar.newTab"] = "新建标签页",
         ["toolbar.open"] = "打开文件",
+        ["toolbar.openFolder"] = "打开文件夹",
+        ["toolbar.sidebar"] = "切换侧边栏",
         ["toolbar.save"] = "保存",
         ["toolbar.undo"] = "撤销",
         ["toolbar.redo"] = "重做",
@@ -172,6 +176,14 @@ public static class Localization
         ["settings.error.fontFamily"] = "字体名称不能为空。",
         ["settings.error.fontSize"] = "编辑器字号必须在 6 到 72 之间。",
         ["settings.error.tabSize"] = "制表符宽度必须在 1 到 16 之间。",
+        ["settings.shellSection"] = "Windows 资源管理器右键菜单",
+        ["settings.fileContextMenu"] = "添加到文件右键菜单",
+        ["settings.folderContextMenu"] = "添加到文件夹右键菜单",
+        ["settings.shellError"] = "更新右键菜单失败：",
+
+        ["sidebar.title"] = "资源管理器",
+        ["sidebar.empty"] = "尚未打开文件夹",
+        ["sidebar.openFolder"] = "打开文件夹",
 
         ["goto.title"] = "转到行",
         ["goto.lineLabel"] = "行号（1 - {0}）：",
@@ -203,6 +215,7 @@ public static class Localization
 
         ["menu.file.newTab"] = "&New Tab\tCtrl+N",
         ["menu.file.open"] = "&Open...\tCtrl+O",
+        ["menu.file.openFolder"] = "Open &Folder...\tCtrl+Shift+O",
         ["menu.file.save"] = "&Save\tCtrl+S",
         ["menu.file.saveAs"] = "Save &As...\tF6",
         ["menu.file.revert"] = "Re&vert\tF5",
@@ -247,6 +260,7 @@ public static class Localization
         ["menu.view.lineNumbers"] = "Line &Numbers\tCtrl+Shift+N",
         ["menu.view.indentGuides"] = "Indentation &Guides\tCtrl+Shift+G",
         ["menu.view.showToolbar"] = "Show &Toolbar\tCtrl+F11",
+        ["menu.view.showSidebar"] = "Show &Sidebar\tCtrl+Shift+B",
         ["menu.view.zoomIn"] = "Zoom &In\tCtrl++",
         ["menu.view.zoomOut"] = "Zoom &Out\tCtrl+-",
         ["menu.view.resetZoom"] = "Reset Zoom\tCtrl+0",
@@ -271,6 +285,8 @@ public static class Localization
 
         ["toolbar.newTab"] = "New tab",
         ["toolbar.open"] = "Open file",
+        ["toolbar.openFolder"] = "Open folder",
+        ["toolbar.sidebar"] = "Toggle sidebar",
         ["toolbar.save"] = "Save",
         ["toolbar.undo"] = "Undo",
         ["toolbar.redo"] = "Redo",
@@ -341,6 +357,14 @@ public static class Localization
         ["settings.error.fontFamily"] = "Font family cannot be empty.",
         ["settings.error.fontSize"] = "Editor font size must be between 6 and 72.",
         ["settings.error.tabSize"] = "Tab size must be between 1 and 16.",
+        ["settings.shellSection"] = "Windows Explorer context menu",
+        ["settings.fileContextMenu"] = "Add to file context menu",
+        ["settings.folderContextMenu"] = "Add to folder context menu",
+        ["settings.shellError"] = "Failed to update context menu: ",
+
+        ["sidebar.title"] = "Explorer",
+        ["sidebar.empty"] = "No folder opened",
+        ["sidebar.openFolder"] = "Open Folder",
 
         ["goto.title"] = "Go To Line",
         ["goto.lineLabel"] = "Line (1 - {0}):",

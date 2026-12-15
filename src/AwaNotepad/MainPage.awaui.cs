@@ -35,6 +35,7 @@ public partial class MainPage
         AppServices.CurrentZoomHandler = HandleZoom;
         AppServices.CurrentDropHandler = paths => _ = OpenFilesFromDropAsync(paths);
         AppServices.CurrentOpenFilesHandler = paths => _ = OpenFilesFromDropAsync(paths);
+        AppServices.CurrentOpenFolderHandler = OpenFolderClick;
         AppServices.CurrentCloseTabHandler = session => RequestCloseTab(session);
         AppServices.CurrentNewTabHandler = NewTab;
         AppServices.Theme.Changed += OnThemeChanged;
@@ -78,6 +79,7 @@ public partial class MainPage
         AppServices.CurrentZoomHandler = null;
         AppServices.CurrentDropHandler = null;
         AppServices.CurrentOpenFilesHandler = null;
+        AppServices.CurrentOpenFolderHandler = null;
         AppServices.CurrentCloseTabHandler = null;
         AppServices.CurrentNewTabHandler = null;
         if (_mainHook != null)
@@ -145,6 +147,8 @@ public partial class MainPage
     {
         "new" => "\uE710",
         "open" => "\uE8E5",
+        "folder" => "\uE838",
+        "sidebar" => "\uE700",
         "save" => "\uE74E",
         "undo" => "\uE7A7",
         "redo" => "\uE7A6",
@@ -184,6 +188,10 @@ public partial class MainPage
     }
 
     private void OpenFileClick() => _ = OpenFileAsync();
+
+    private void OpenFolderClick() => _ = OpenFolderAsync();
+
+    private void ToggleSidebarClick() => ToggleSidebar();
 
     private void SaveClick(bool saveAs) => _ = SaveActiveAsync(saveAs);
 
@@ -369,6 +377,72 @@ public partial class MainPage
         }
     }
 
+    private async Task OpenFolderAsync()
+    {
+        try
+        {
+            StorageProvider? storage = AppServices.Storage;
+            if (storage == null)
+            {
+                AppServices.Post(() => ShowError(T("message.fileDialogUnavailable")));
+                return;
+            }
+            string title = Localization.T("menu.file.openFolder").Split('\t')[0].Replace("&", string.Empty).Replace("...", string.Empty);
+            var options = new FilePickerOptions { Title = title };
+            StorageFolder? folder = await storage.OpenFolderAsync(options).ConfigureAwait(false);
+            if (folder == null || string.IsNullOrWhiteSpace(folder.Path))
+            {
+                return;
+            }
+            string path = folder.Path;
+            await AppServices.InvokeAsync(() => SetSidebarRoot(path, persist: true));
+        }
+        catch (Exception ex)
+        {
+            await AppServices.InvokeAsync(() => ShowError(ex.Message));
+        }
+    }
+
+    private void SetSidebarRoot(string path, bool persist)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch
+        {
+            full = path;
+        }
+        if (!Directory.Exists(full))
+        {
+            return;
+        }
+        AppServices.SidebarRoot.Value = full;
+        if (!AppServices.SidebarVisible.Value)
+        {
+            AppServices.SidebarVisible.Value = true;
+            AppServices.Preferences.ShowSidebar = true;
+        }
+        if (persist)
+        {
+            AppServices.Preferences.SidebarRoot = full;
+            AppServices.Preferences.ShowSidebar = AppServices.SidebarVisible.Value;
+            AppServices.Preferences.Save();
+        }
+        RefreshMenu();
+        FocusEditorSoon();
+    }
+
+    private void ToggleSidebar()
+    {
+        AppServices.SidebarVisible.Value = !AppServices.SidebarVisible.Value;
+        AppServices.Preferences.ShowSidebar = AppServices.SidebarVisible.Value;
+        AppServices.Preferences.Save();
+        RefreshMenu();
+        FocusEditorSoon();
+    }
+
     private async Task OpenFilesFromDropAsync(IReadOnlyList<string> paths)
     {
         try
@@ -383,7 +457,52 @@ public partial class MainPage
 
     private void OpenFiles(IReadOnlyList<string> paths)
     {
-        List<string> errors = AppServices.Documents.OpenFiles(paths);
+        string? folderToOpen = null;
+        var filePaths = new List<string>();
+        foreach (string path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+            if (Directory.Exists(path))
+            {
+                folderToOpen ??= path;
+            }
+            else
+            {
+                filePaths.Add(path);
+            }
+        }
+        if (folderToOpen != null)
+        {
+            SetSidebarRoot(folderToOpen, persist: true);
+        }
+
+        List<string> errors = filePaths.Count > 0
+            ? AppServices.Documents.OpenFiles(filePaths)
+            : new List<string>();
+
+        if (string.IsNullOrEmpty(AppServices.SidebarRoot.Value))
+        {
+            string? candidate = filePaths.Count > 0 ? filePaths[0] : AppServices.Documents.Active?.FilePath;
+            if (!string.IsNullOrEmpty(candidate))
+            {
+                try
+                {
+                    string? dir = Path.GetDirectoryName(Path.GetFullPath(candidate));
+                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                    {
+                        AppServices.SidebarRoot.Value = dir;
+                    }
+                }
+                catch
+                {
+                    // Ignore invalid paths; the sidebar simply stays empty.
+                }
+            }
+        }
+
         RefreshMenu();
         FocusEditorSoon();
         if (errors.Count > 0)
@@ -761,7 +880,14 @@ public partial class MainPage
                     RequestCloseActiveTab();
                     return true;
                 case 'O':
-                    OpenFileClick();
+                    if (shift)
+                    {
+                        OpenFolderClick();
+                    }
+                    else
+                    {
+                        OpenFileClick();
+                    }
                     return true;
                 case 'S':
                     SaveClick(shift);
@@ -818,6 +944,12 @@ public partial class MainPage
                 case 0x30: // Ctrl+0
                     ResetZoom();
                     return true;
+                case 0x7A: // Ctrl+F11
+                    ToggleToolbar();
+                    return true;
+                case 0x7B: // Ctrl+F12
+                    SettingsClick();
+                    return true;
                 case 'M':
                     return true;
                 case 'P':
@@ -833,6 +965,9 @@ public partial class MainPage
                         return ToggleIndentGuides();
                     case 'W':
                         return ToggleWrap();
+                    case 'B':
+                        ToggleSidebar();
+                        return true;
                 }
             }
         }
@@ -965,6 +1100,7 @@ public partial class MainPage
         NativeMenu fileMenu = MakeMenu(
             LocItem("menu.file.newTab", NewTab),
             LocItem("menu.file.open", OpenFileClick),
+            LocItem("menu.file.openFolder", OpenFolderClick),
             LocItem("menu.file.save", () => SaveClick(false)),
             LocItem("menu.file.saveAs", () => SaveClick(true)),
             LocItem("menu.file.revert", RevertActive),
@@ -1025,6 +1161,7 @@ public partial class MainPage
             LocCheckItem("menu.view.lineNumbers", () => ToggleLineNumbers(), active?.ShowLineNumbers ?? true),
             LocCheckItem("menu.view.indentGuides", () => ToggleIndentGuides(), active?.ShowIndentGuides ?? true),
             LocCheckItem("menu.view.showToolbar", ToggleToolbar, AppServices.ToolbarVisible.Value),
+            LocCheckItem("menu.view.showSidebar", ToggleSidebar, AppServices.SidebarVisible.Value),
             NativeMenuItem.Separator(),
             LocItem("menu.view.zoomIn", () => HandleZoom(1)),
             LocItem("menu.view.zoomOut", () => HandleZoom(-1)),
@@ -1128,7 +1265,7 @@ public partial class MainPage
 
     private Task ShowSettingsDialogAsync()
     {
-        Window? win = CreateDialogWindow(Localization.T("settings.title"), 560, 600);
+        Window? win = CreateDialogWindow(Localization.T("settings.title"), 560, 680);
         if (win == null) return Task.CompletedTask;
         win.Content = new Views.SettingsDialog
         {
@@ -1199,9 +1336,12 @@ public partial class MainPage
             Title = title,
             Size = new Size((float)width, (float)height),
             Resizable = false,
-            ShowInTaskbar = false,
+            // Owned windows are not shown in the taskbar automatically; leaving ShowInTaskbar=true
+            // avoids WS_EX_TOOLWINDOW which makes the title bar icon disappear on Windows 11.
+            ShowInTaskbar = true,
             MinWidth = width,
             MinHeight = height,
+            Icon = AppIcon.Load(),
         };
         return new Window(options);
     }

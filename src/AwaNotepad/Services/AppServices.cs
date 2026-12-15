@@ -18,15 +18,19 @@ public static class AppServices
     public static Window? MainWindow { get; private set; }
     public static IDispatcher? Dispatcher { get; private set; }
     public static IReadOnlyList<string> StartupFiles { get; private set; } = Array.Empty<string>();
+    public static IReadOnlyList<string> StartupFolders { get; private set; } = Array.Empty<string>();
     public static bool StartDark { get; private set; }
     public static bool StartSoftware { get; private set; }
     public static State<bool> ToolbarVisible { get; } = new(true);
+    public static State<bool> SidebarVisible { get; } = new(true);
+    public static State<string> SidebarRoot { get; } = new(string.Empty);
     public static State<string> UiFont { get; } = new("Segoe UI");
 
     public static Func<uint, bool, bool, bool, bool>? CurrentShortcutHandler { get; set; }
     public static Func<int, bool>? CurrentZoomHandler { get; set; }
     public static Action<IReadOnlyList<string>>? CurrentDropHandler { get; set; }
     public static Action<string[]>? CurrentOpenFilesHandler { get; set; }
+    public static Action? CurrentOpenFolderHandler { get; set; }
     public static Action<DocumentSession>? CurrentCloseTabHandler { get; set; }
     public static Action? CurrentNewTabHandler { get; set; }
     public static Action? CurrentThemeChanged { get; set; }
@@ -40,6 +44,7 @@ public static class AppServices
         }
 
         var files = new List<string>();
+        var folders = new List<string>();
         bool dark = false;
         bool software = false;
         bool explicitTheme = false;
@@ -64,6 +69,17 @@ public static class AppServices
             {
                 // consumed by Program.cs
             }
+            else if (!arg.StartsWith("-", StringComparison.Ordinal) && Directory.Exists(arg))
+            {
+                try
+                {
+                    folders.Add(Path.GetFullPath(arg));
+                }
+                catch
+                {
+                    // Ignore malformed path arguments.
+                }
+            }
             else if (!arg.StartsWith("-", StringComparison.Ordinal) && File.Exists(arg))
             {
                 files.Add(arg);
@@ -78,8 +94,42 @@ public static class AppServices
         Documents = new DocumentManager(Preferences, Theme);
         Documents.CreateInitialDocument();
         ToolbarVisible.Value = Preferences.ShowToolbar;
+        SidebarVisible.Value = Preferences.ShowSidebar;
+
+        string root = folders.Count > 0 ? folders[0] : Preferences.SidebarRoot;
+        if (folders.Count == 0 && files.Count > 0)
+        {
+            try
+            {
+                string? dir = Path.GetDirectoryName(Path.GetFullPath(files[0]));
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    root = dir;
+                }
+            }
+            catch
+            {
+                // Keep the saved root when the file path cannot be resolved.
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root))
+        {
+            try
+            {
+                SidebarRoot.Value = Path.GetFullPath(root);
+            }
+            catch
+            {
+                SidebarRoot.Value = string.Empty;
+            }
+        }
+        else
+        {
+            SidebarRoot.Value = string.Empty;
+        }
 
         StartupFiles = files;
+        StartupFolders = folders;
         StartDark = explicitTheme ? dark : Preferences.DarkTheme;
         StartSoftware = software;
     }
@@ -115,13 +165,17 @@ public static class AppServices
         MainWindow = null;
         Dispatcher = null;
         StartupFiles = Array.Empty<string>();
+        StartupFolders = Array.Empty<string>();
         CurrentShortcutHandler = null;
         CurrentZoomHandler = null;
         CurrentDropHandler = null;
         CurrentOpenFilesHandler = null;
+        CurrentOpenFolderHandler = null;
         CurrentCloseTabHandler = null;
         CurrentNewTabHandler = null;
         ToolbarVisible.Value = true;
+        SidebarVisible.Value = true;
+        SidebarRoot.Value = string.Empty;
         UiFont.Value = "Segoe UI";
         Localization.SetLanguage(Localization.ZhCnCode);
         Reactive.DefaultDispatcher = null;

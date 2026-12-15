@@ -7,6 +7,8 @@
         <div class="toolbar">
             <div class="tb-btn" @onclick="() => NewTab()"><text class="tb-icon">@Icon("new")</text></div>
             <div class="tb-btn" @onclick="() => OpenFileClick()"><text class="tb-icon">@Icon("open")</text></div>
+            <div class="tb-btn" @onclick="() => OpenFolderClick()"><text class="tb-icon">@Icon("folder")</text></div>
+            <div class="tb-btn" @onclick="() => ToggleSidebarClick()"><text class="tb-icon">@Icon("sidebar")</text></div>
             <div class="tb-btn" @onclick="() => SaveClick(false)"><text class="tb-icon">@Icon("save")</text></div>
             <div class="tb-sep"></div>
             <div class="tb-btn" @onclick="() => UndoClick()"><text class="tb-icon">@Icon("undo")</text></div>
@@ -47,6 +49,10 @@
     </div>
 
     <div class="editor-area">
+        @if (AppServices.SidebarVisible.Value)
+        {
+            <FolderSidebar />
+        }
         <MonacEditorHost />
     </div>
 

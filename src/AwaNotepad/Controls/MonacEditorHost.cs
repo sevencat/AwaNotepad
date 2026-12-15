@@ -56,7 +56,7 @@ public sealed partial class MonacEditorHost : Component
 
         return new NativeViewHost
         {
-            Style = "flex:1;width:100%;height:100%",
+            Style = "flex:1;min-width:0;height:100%",
             Handle = new NativeViewHandle(handle, session != null ? "awa-editor-" + session.Id : string.Empty),
             OnHostChanged = OnNativeHostChanged,
         };

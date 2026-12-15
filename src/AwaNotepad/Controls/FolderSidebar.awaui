@@ -1,0 +1,30 @@
+@using AwaNotepad.Services
+
+<div class="@SidebarClass()" style="@SidebarStyle()">
+    <div class="sidebar-header">
+        <text class="sidebar-title">@T("sidebar.title")</text>
+        <div class="sidebar-icon-btn" @onclick="() => OpenFolderClick()"><text class="sidebar-icon">@Icon("openFolder")</text></div>
+        <div class="sidebar-icon-btn" @onclick="() => Refresh()"><text class="sidebar-icon">@Icon("refresh")</text></div>
+    </div>
+    @if (!HasRoot())
+    {
+        <div class="sidebar-empty">
+            <text class="sidebar-empty-text">@T("sidebar.empty")</text>
+            <div class="sidebar-open-btn" @onclick="() => OpenFolderClick()"><text class="sidebar-open-text">@T("sidebar.openFolder")</text></div>
+        </div>
+    }
+    else
+    {
+        <text class="sidebar-root-text">@RootTitle()</text>
+        <div class="sidebar-list">
+            @foreach (var row in Rows())
+            {
+                <div @key="row.Path" class="@RowClass(row)" style="@RowStyle(row)" @onclick="() => OnRowClick(row)">
+                    <text class="sidebar-chevron">@Chevron(row)</text>
+                    <text class="sidebar-row-icon">@RowIcon(row)</text>
+                    <text class="sidebar-row-text">@row.Name</text>
+                </div>
+            }
+        </div>
+    }
+</div>

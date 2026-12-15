@@ -6,7 +6,7 @@
         <div class="dialog-row">
             <text class="dialog-label dialog-label-fixed">@T("settings.uiFont")</text>
             <div class="combo" @onclick="() => ToggleDropdown(1)">
-                <text class="combo-text">@_uiFontFamily.Value</text>
+                <text class="combo-text">@FontCatalog.GetDisplayName(_uiFontFamily.Value)</text>
                 <text class="combo-arrow">@(_dropdown.Value == 1 ? "▲" : "▼")</text>
             </div>
         </div>
@@ -17,8 +17,8 @@
                 <div class="font-list">
                     @foreach (var f in FilteredFonts())
                     {
-                        <div @key="f" class="@FontItemClass(f, _uiFontFamily.Value)" @onclick="() => PickFont(1, f)">
-                            <text class="font-item-text">@f</text>
+                        <div @key="f.Family" class="@FontItemClass(f.Family, _uiFontFamily.Value)" @onclick="() => PickFont(1, f.Family)">
+                            <text class="font-item-text">@f.DisplayName</text>
                         </div>
                     }
                 </div>
@@ -27,7 +27,7 @@
         <div class="dialog-row">
             <text class="dialog-label dialog-label-fixed">@T("settings.editorFont")</text>
             <div class="combo" @onclick="() => ToggleDropdown(2)">
-                <text class="combo-text">@_fontFamily.Value</text>
+                <text class="combo-text">@FontCatalog.GetDisplayName(_fontFamily.Value)</text>
                 <text class="combo-arrow">@(_dropdown.Value == 2 ? "▲" : "▼")</text>
             </div>
         </div>
@@ -38,8 +38,8 @@
                 <div class="font-list">
                     @foreach (var f in FilteredFonts())
                     {
-                        <div @key="f" class="@FontItemClass(f, _fontFamily.Value)" @onclick="() => PickFont(2, f)">
-                            <text class="font-item-text">@f</text>
+                        <div @key="f.Family" class="@FontItemClass(f.Family, _fontFamily.Value)" @onclick="() => PickFont(2, f.Family)">
+                            <text class="font-item-text">@f.DisplayName</text>
                         </div>
                     }
                 </div>
@@ -82,6 +82,15 @@
             <div class="@CheckBoxClass(_darkTheme.Value)"><text class="dialog-check-mark">@(_darkTheme.Value ? "✓" : "")</text></div>
             <text class="dialog-check-text">@T("settings.darkTheme")</text>
         </div>
+        <text class="dialog-section">@T("settings.shellSection")</text>
+        <div class="dialog-check" @onclick="() => _fileContextMenu.Value = !_fileContextMenu.Value">
+            <div class="@CheckBoxClass(_fileContextMenu.Value)"><text class="dialog-check-mark">@(_fileContextMenu.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.fileContextMenu")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _folderContextMenu.Value = !_folderContextMenu.Value">
+            <div class="@CheckBoxClass(_folderContextMenu.Value)"><text class="dialog-check-mark">@(_folderContextMenu.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.folderContextMenu")</text>
+        </div>
         <text class="dialog-error">@_errorText.Value</text>
     </div>
     <div class="dialog-actions">
@@ -107,15 +116,17 @@
     readonly State<bool> _indentGuides = new(true);
     readonly State<bool> _showToolbar = new(true);
     readonly State<bool> _darkTheme = new(false);
+    readonly State<bool> _fileContextMenu = new(false);
+    readonly State<bool> _folderContextMenu = new(false);
     readonly State<string> _errorText = new("");
-    readonly List<string> _allFonts = new();
+    readonly List<FontItem> _allFonts = new();
 
     protected override void OnMount()
     {
         base.OnMount();
         EditorPreferences p = AppServices.Preferences;
-        _uiFontFamily.Value = p.UiFontFamily;
-        _fontFamily.Value = p.FontFamily;
+        _uiFontFamily.Value = FontCatalog.ResolveFamily(p.UiFontFamily);
+        _fontFamily.Value = FontCatalog.ResolveFamily(p.FontFamily);
         _fontSize.Value = p.FontSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _tabSize.Value = p.TabSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _language.Value = Localization.CurrentLanguage;
@@ -125,21 +136,27 @@
         _indentGuides.Value = p.ShowIndentGuides;
         _showToolbar.Value = p.ShowToolbar;
         _darkTheme.Value = p.DarkTheme;
+        _fileContextMenu.Value = ShellIntegration.IsFileMenuInstalled();
+        _folderContextMenu.Value = ShellIntegration.IsFolderMenuInstalled();
 
         _allFonts.Clear();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(string family)
         {
-            if (!string.IsNullOrWhiteSpace(family) && seen.Add(family))
+            string resolved = FontCatalog.ResolveFamily(family);
+            if (!string.IsNullOrWhiteSpace(resolved) && seen.Add(resolved))
             {
-                _allFonts.Add(family);
+                _allFonts.Add(new FontItem(resolved, FontCatalog.GetDisplayName(resolved)));
             }
         }
         Add(p.UiFontFamily);
         Add(p.FontFamily);
-        foreach (string family in FontCatalog.GetInstalledFamilies())
+        foreach (FontItem item in FontCatalog.GetEntries())
         {
-            Add(family);
+            if (seen.Add(item.Family))
+            {
+                _allFonts.Add(item);
+            }
         }
     }
 
@@ -179,7 +196,7 @@
         _filter.Value = "";
     }
 
-    IReadOnlyList<string> FilteredFonts()
+    IReadOnlyList<FontItem> FilteredFonts()
     {
         _ = _filter.Value;
         string query = _filter.Value.Trim();
@@ -187,12 +204,13 @@
         {
             return _allFonts;
         }
-        var result = new List<string>();
-        foreach (string family in _allFonts)
+        var result = new List<FontItem>();
+        foreach (FontItem item in _allFonts)
         {
-            if (family.Contains(query, StringComparison.OrdinalIgnoreCase))
+            if (item.Family.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
-                result.Add(family);
+                result.Add(item);
             }
         }
         return result;
@@ -215,6 +233,16 @@
         if (!int.TryParse(_tabSize.Value.Trim(), out int tab) || tab < 1 || tab > 16)
         {
             _errorText.Value = Localization.T("settings.error.tabSize");
+            return;
+        }
+        try
+        {
+            ShellIntegration.SetFileMenu(_fileContextMenu.Value);
+            ShellIntegration.SetFolderMenu(_folderContextMenu.Value);
+        }
+        catch (Exception ex)
+        {
+            _errorText.Value = Localization.T("settings.shellError") + ex.Message;
             return;
         }
         string languageCode = _language.Value == UiLanguage.EnUs ? Localization.EnUsCode : Localization.ZhCnCode;

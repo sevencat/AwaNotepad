@@ -23,6 +23,7 @@
   <ItemGroup>
     <Content Include="..\..\src\AwaNotepad\Native\monac.dll" Link="monac.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\AwaNotepad\Native\monac_lsp.dll" Link="monac_lsp.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\src\AwaNotepad\Assets\AwaNotepad.ico" Link="AwaNotepad.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

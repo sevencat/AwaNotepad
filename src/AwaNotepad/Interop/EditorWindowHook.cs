@@ -75,8 +75,12 @@ public sealed unsafe class EditorWindowHook : IDisposable
             case Win32Native.WmSetCursor:
                 if (Win32Native.IsOverMonacEditor())
                 {
-                    Win32Native.SetCursor(Win32Native.LoadCursorW(IntPtr.Zero, (nint)Win32Native.IdcIbeam));
-                    return 1;
+                    if (Win32Native.IsOverMonacTextArea())
+                    {
+                        Win32Native.SetCursor(Win32Native.LoadCursorW(IntPtr.Zero, (nint)Win32Native.IdcIbeam));
+                        return 1;
+                    }
+                    break;
                 }
                 break;
 
