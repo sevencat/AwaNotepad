@@ -1,0 +1,64 @@
+@using AwaNotepad.Services
+
+<div class="@RootClass()" style="@RootStyle()">
+    <text class="dialog-title">@T("goto.title")</text>
+    <div class="dialog-row">
+        <text class="dialog-label">@string.Format(T("goto.lineLabel"), MaxLine)</text>
+        <input class="dialog-input" @bind="_lineText" placeholder="@T("goto.linePlaceholder")" />
+    </div>
+    <div class="dialog-row">
+        <text class="dialog-label">@T("goto.colLabel")</text>
+        <input class="dialog-input" @bind="_colText" placeholder="@T("goto.colPlaceholder")" />
+    </div>
+    <text class="dialog-error">@_errorText.Value</text>
+    <div class="dialog-actions">
+        <div class="dialog-btn" @onclick="() => Cancel()"><text>@T("dialog.cancel")</text></div>
+        <div class="dialog-btn dialog-btn-primary" @onclick="() => Go()"><text>@T("dialog.go")</text></div>
+    </div>
+</div>
+
+@code {
+    public int MaxLine { get; set; } = 1;
+    public int CurrentLine { get; set; } = 1;
+    public int CurrentColumn { get; set; } = 1;
+    public System.Action<int, int>? OnGo;
+    public System.Action? OnCancel;
+
+    readonly State<string> _lineText = new("");
+    readonly State<string> _colText = new("");
+    readonly State<string> _errorText = new("");
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        _lineText.Value = CurrentLine.ToString();
+        _colText.Value = CurrentColumn.ToString();
+    }
+
+    string T(string key) => Localization.T(key);
+
+    string RootClass() => "dialog-root " + (AppServices.Theme.IsDark.Value ? "theme-dark" : "theme-light");
+
+    string RootStyle() => AppServices.UiFontCss();
+
+    void Go()
+    {
+        if (!int.TryParse(_lineText.Value.Trim(), out int line) || line < 1 || line > MaxLine)
+        {
+            _errorText.Value = string.Format(Localization.T("goto.error.line"), MaxLine);
+            return;
+        }
+        int col = 1;
+        if (!string.IsNullOrWhiteSpace(_colText.Value))
+        {
+            if (!int.TryParse(_colText.Value.Trim(), out col) || col < 1)
+            {
+                _errorText.Value = Localization.T("goto.error.col");
+                return;
+            }
+        }
+        OnGo?.Invoke(line, col);
+    }
+
+    void Cancel() => OnCancel?.Invoke();
+}

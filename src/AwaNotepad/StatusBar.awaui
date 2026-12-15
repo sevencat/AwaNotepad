@@ -1,0 +1,23 @@
+@using AwaNotepad.Services
+
+<div class="@StatusBarClass()" style="@AppServices.UiFontCss()">
+    <text class="status-text">@Status().Position</text>
+    @if (!string.IsNullOrEmpty(Status().DocumentInfo))
+    {
+        <text class="status-text">@Status().DocumentInfo</text>
+    }
+    <div class="status-spacer"></div>
+    @if (!string.IsNullOrEmpty(Status().Mode))
+    {
+        <text class="status-text">@Status().Mode</text>
+    }
+    <text class="status-text">@Status().Eol</text>
+    <text class="status-text">@Status().Encoding</text>
+    <text class="status-text">@Status().Language</text>
+</div>
+
+@code {
+    StatusSnapshot Status() => AppServices.Documents.Status.Value;
+
+    string StatusBarClass() => (AppServices.Theme.IsDark.Value ? "theme-dark" : "theme-light") + " statusbar";
+}

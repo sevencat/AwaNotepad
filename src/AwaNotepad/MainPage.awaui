@@ -1,0 +1,54 @@
+@using AwaNotepad.Controls
+@using AwaNotepad.Services
+
+<div class="@RootClass()" style="@RootStyle()">
+    @if (AppServices.ToolbarVisible.Value)
+    {
+        <div class="toolbar">
+            <div class="tb-btn" @onclick="() => NewTab()"><text class="tb-icon">@Icon("new")</text></div>
+            <div class="tb-btn" @onclick="() => OpenFileClick()"><text class="tb-icon">@Icon("open")</text></div>
+            <div class="tb-btn" @onclick="() => SaveClick(false)"><text class="tb-icon">@Icon("save")</text></div>
+            <div class="tb-sep"></div>
+            <div class="tb-btn" @onclick="() => UndoClick()"><text class="tb-icon">@Icon("undo")</text></div>
+            <div class="tb-btn" @onclick="() => RedoClick()"><text class="tb-icon">@Icon("redo")</text></div>
+            <div class="tb-sep"></div>
+            <div class="tb-btn" @onclick="() => CutClick()"><text class="tb-icon">@Icon("cut")</text></div>
+            <div class="tb-btn" @onclick="() => CopyClick()"><text class="tb-icon">@Icon("copy")</text></div>
+            <div class="tb-btn" @onclick="() => PasteClick()"><text class="tb-icon">@Icon("paste")</text></div>
+            <div class="tb-sep"></div>
+            <div class="tb-btn" @onclick="() => FindClick(false)"><text class="tb-icon">@Icon("find")</text></div>
+            <div class="tb-btn" @onclick="() => FindClick(true)"><text class="tb-icon">@Icon("replace")</text></div>
+            <div class="tb-sep"></div>
+            <div class="tb-btn" @onclick="() => ToggleWrapClick()"><text class="tb-icon">@Icon("wrap")</text></div>
+            <div class="tb-btn" @onclick="() => GoToLineClick()"><text class="tb-icon">@Icon("goto")</text></div>
+            <div style="flex:1"></div>
+            <div class="tb-btn" @onclick="() => ToggleThemeClick()"><text class="tb-icon">@ThemeIcon()</text></div>
+            <div class="tb-btn" @onclick="() => SettingsClick()"><text class="tb-icon">@Icon("settings")</text></div>
+        </div>
+    }
+
+    <div class="tabbar">
+        <div class="tabs-scroll">
+            @foreach (var s in Tabs())
+            {
+                <div @key="s.Id" class="@TabClass(s)" @onclick="() => SelectTab(s)">
+                    <text class="tab-title">@s.DisplayName</text>
+                    @if (s.IsModified)
+                    {
+                        <text class="tab-dirty">*</text>
+                    }
+                    <div class="tab-close" @onclick="e => RequestCloseTabClick(s, e)">
+                        <text class="tab-close-text">×</text>
+                    </div>
+                </div>
+            }
+        </div>
+        <div class="tab-add" @onclick="() => NewTab()"><text class="tab-add-text">+</text></div>
+    </div>
+
+    <div class="editor-area">
+        <MonacEditorHost />
+    </div>
+
+    <StatusBar />
+</div>

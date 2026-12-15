@@ -1,0 +1,225 @@
+@using AwaNotepad.Services
+
+<div class="@RootClass()" style="@RootStyle()">
+    <text class="dialog-title">@T("settings.title")</text>
+    <div class="dialog-scroll">
+        <div class="dialog-row">
+            <text class="dialog-label dialog-label-fixed">@T("settings.uiFont")</text>
+            <div class="combo" @onclick="() => ToggleDropdown(1)">
+                <text class="combo-text">@_uiFontFamily.Value</text>
+                <text class="combo-arrow">@(_dropdown.Value == 1 ? "▲" : "▼")</text>
+            </div>
+        </div>
+        @if (_dropdown.Value == 1)
+        {
+            <div class="font-panel">
+                <input class="dialog-input" @bind="_filter" placeholder="@T("settings.fontFilter")" />
+                <div class="font-list">
+                    @foreach (var f in FilteredFonts())
+                    {
+                        <div @key="f" class="@FontItemClass(f, _uiFontFamily.Value)" @onclick="() => PickFont(1, f)">
+                            <text class="font-item-text">@f</text>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        <div class="dialog-row">
+            <text class="dialog-label dialog-label-fixed">@T("settings.editorFont")</text>
+            <div class="combo" @onclick="() => ToggleDropdown(2)">
+                <text class="combo-text">@_fontFamily.Value</text>
+                <text class="combo-arrow">@(_dropdown.Value == 2 ? "▲" : "▼")</text>
+            </div>
+        </div>
+        @if (_dropdown.Value == 2)
+        {
+            <div class="font-panel">
+                <input class="dialog-input" @bind="_filter" placeholder="@T("settings.fontFilter")" />
+                <div class="font-list">
+                    @foreach (var f in FilteredFonts())
+                    {
+                        <div @key="f" class="@FontItemClass(f, _fontFamily.Value)" @onclick="() => PickFont(2, f)">
+                            <text class="font-item-text">@f</text>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        <div class="dialog-row">
+            <text class="dialog-label dialog-label-fixed">@T("settings.fontSize")</text>
+            <input class="dialog-input" @bind="_fontSize" placeholder="14" />
+        </div>
+        <div class="dialog-row">
+            <text class="dialog-label dialog-label-fixed">@T("settings.tabSize")</text>
+            <input class="dialog-input" @bind="_tabSize" placeholder="4" />
+        </div>
+        <div class="dialog-row">
+            <text class="dialog-label dialog-label-fixed">@T("settings.language")</text>
+            <div class="@LangButtonClass(UiLanguage.ZhCn)" @onclick="() => _language.Value = UiLanguage.ZhCn"><text class="dialog-lang-text">@T("settings.languageZh")</text></div>
+            <div class="@LangButtonClass(UiLanguage.EnUs)" @onclick="() => _language.Value = UiLanguage.EnUs"><text class="dialog-lang-text">@T("settings.languageEn")</text></div>
+        </div>
+        <div class="dialog-check" @onclick="() => _insertSpaces.Value = !_insertSpaces.Value">
+            <div class="@CheckBoxClass(_insertSpaces.Value)"><text class="dialog-check-mark">@(_insertSpaces.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.insertSpaces")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _wordWrap.Value = !_wordWrap.Value">
+            <div class="@CheckBoxClass(_wordWrap.Value)"><text class="dialog-check-mark">@(_wordWrap.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.wordWrap")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _lineNumbers.Value = !_lineNumbers.Value">
+            <div class="@CheckBoxClass(_lineNumbers.Value)"><text class="dialog-check-mark">@(_lineNumbers.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.lineNumbers")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _indentGuides.Value = !_indentGuides.Value">
+            <div class="@CheckBoxClass(_indentGuides.Value)"><text class="dialog-check-mark">@(_indentGuides.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.indentGuides")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _showToolbar.Value = !_showToolbar.Value">
+            <div class="@CheckBoxClass(_showToolbar.Value)"><text class="dialog-check-mark">@(_showToolbar.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.showToolbar")</text>
+        </div>
+        <div class="dialog-check" @onclick="() => _darkTheme.Value = !_darkTheme.Value">
+            <div class="@CheckBoxClass(_darkTheme.Value)"><text class="dialog-check-mark">@(_darkTheme.Value ? "✓" : "")</text></div>
+            <text class="dialog-check-text">@T("settings.darkTheme")</text>
+        </div>
+        <text class="dialog-error">@_errorText.Value</text>
+    </div>
+    <div class="dialog-actions">
+        <div class="dialog-btn" @onclick="() => Cancel()"><text>@T("dialog.cancel")</text></div>
+        <div class="dialog-btn dialog-btn-primary" @onclick="() => Apply()"><text>@T("dialog.apply")</text></div>
+    </div>
+</div>
+
+@code {
+    public System.Action<SettingsResult>? OnApply;
+    public System.Action? OnCancel;
+
+    readonly State<string> _uiFontFamily = new("Segoe UI");
+    readonly State<string> _fontFamily = new("Consolas");
+    readonly State<int> _dropdown = new(0);
+    readonly State<string> _filter = new("");
+    readonly State<string> _fontSize = new("14");
+    readonly State<string> _tabSize = new("4");
+    readonly State<UiLanguage> _language = new(UiLanguage.ZhCn);
+    readonly State<bool> _insertSpaces = new(true);
+    readonly State<bool> _wordWrap = new(false);
+    readonly State<bool> _lineNumbers = new(true);
+    readonly State<bool> _indentGuides = new(true);
+    readonly State<bool> _showToolbar = new(true);
+    readonly State<bool> _darkTheme = new(false);
+    readonly State<string> _errorText = new("");
+    readonly List<string> _allFonts = new();
+
+    protected override void OnMount()
+    {
+        base.OnMount();
+        EditorPreferences p = AppServices.Preferences;
+        _uiFontFamily.Value = p.UiFontFamily;
+        _fontFamily.Value = p.FontFamily;
+        _fontSize.Value = p.FontSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _tabSize.Value = p.TabSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _language.Value = Localization.CurrentLanguage;
+        _insertSpaces.Value = p.InsertSpaces;
+        _wordWrap.Value = p.WordWrap;
+        _lineNumbers.Value = p.ShowLineNumbers;
+        _indentGuides.Value = p.ShowIndentGuides;
+        _showToolbar.Value = p.ShowToolbar;
+        _darkTheme.Value = p.DarkTheme;
+
+        _allFonts.Clear();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string family)
+        {
+            if (!string.IsNullOrWhiteSpace(family) && seen.Add(family))
+            {
+                _allFonts.Add(family);
+            }
+        }
+        Add(p.UiFontFamily);
+        Add(p.FontFamily);
+        foreach (string family in FontCatalog.GetInstalledFamilies())
+        {
+            Add(family);
+        }
+    }
+
+    string T(string key) => Localization.T(key);
+
+    string RootClass() => "dialog-root " + (AppServices.Theme.IsDark.Value ? "theme-dark" : "theme-light");
+
+    string RootStyle() => AppServices.UiFontCss();
+
+    string CheckBoxClass(bool on) => on ? "dialog-checkbox dialog-checkbox-on" : "dialog-checkbox";
+
+    string LangButtonClass(UiLanguage language) =>
+        _language.Value == language ? "dialog-lang-btn dialog-lang-btn-active" : "dialog-lang-btn";
+
+    string FontItemClass(string family, string current) =>
+        string.Equals(family, current, StringComparison.OrdinalIgnoreCase)
+            ? "font-item font-item-active"
+            : "font-item";
+
+    void ToggleDropdown(int which)
+    {
+        _dropdown.Value = _dropdown.Value == which ? 0 : which;
+        _filter.Value = "";
+    }
+
+    void PickFont(int which, string family)
+    {
+        if (which == 1)
+        {
+            _uiFontFamily.Value = family;
+        }
+        else
+        {
+            _fontFamily.Value = family;
+        }
+        _dropdown.Value = 0;
+        _filter.Value = "";
+    }
+
+    IReadOnlyList<string> FilteredFonts()
+    {
+        _ = _filter.Value;
+        string query = _filter.Value.Trim();
+        if (query.Length == 0)
+        {
+            return _allFonts;
+        }
+        var result = new List<string>();
+        foreach (string family in _allFonts)
+        {
+            if (family.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add(family);
+            }
+        }
+        return result;
+    }
+
+    void Apply()
+    {
+        string uiFamily = _uiFontFamily.Value.Trim();
+        string editorFamily = _fontFamily.Value.Trim();
+        if (uiFamily.Length == 0 || editorFamily.Length == 0)
+        {
+            _errorText.Value = Localization.T("settings.error.fontFamily");
+            return;
+        }
+        if (!float.TryParse(_fontSize.Value.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float size) || size < 6f || size > 72f)
+        {
+            _errorText.Value = Localization.T("settings.error.fontSize");
+            return;
+        }
+        if (!int.TryParse(_tabSize.Value.Trim(), out int tab) || tab < 1 || tab > 16)
+        {
+            _errorText.Value = Localization.T("settings.error.tabSize");
+            return;
+        }
+        string languageCode = _language.Value == UiLanguage.EnUs ? Localization.EnUsCode : Localization.ZhCnCode;
+        OnApply?.Invoke(new SettingsResult(uiFamily, editorFamily, size, tab, languageCode, _insertSpaces.Value, _wordWrap.Value, _lineNumbers.Value, _indentGuides.Value, _showToolbar.Value, _darkTheme.Value));
+    }
+
+    void Cancel() => OnCancel?.Invoke();
+}

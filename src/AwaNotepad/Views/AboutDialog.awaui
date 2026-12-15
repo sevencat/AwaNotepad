@@ -1,0 +1,30 @@
+@using AwaNotepad.Services
+
+<div class="@RootClass()" style="@RootStyle()">
+    <text class="dialog-title">@T("about.title")</text>
+    <div class="dialog-message">
+        <text class="dialog-message">@T("about.version")</text>
+        <text class="dialog-message"></text>
+        <text class="dialog-message">@T("about.description")</text>
+        <text class="dialog-message"></text>
+        <text class="dialog-message">@T("about.modeledAfter")</text>
+        <text class="dialog-message"></text>
+        <text class="dialog-message">@T("about.engine")</text>
+        <text class="dialog-message">@string.Format(T("about.settings"), EditorPreferences.SettingsPath)</text>
+    </div>
+    <div class="dialog-actions">
+        <div class="dialog-btn dialog-btn-primary" @onclick="() => Accept()"><text>@T("dialog.ok")</text></div>
+    </div>
+</div>
+
+@code {
+    public System.Action? OnAccept;
+
+    string T(string key) => Localization.T(key);
+
+    string RootClass() => "dialog-root " + (AppServices.Theme.IsDark.Value ? "theme-dark" : "theme-light");
+
+    string RootStyle() => AppServices.UiFontCss();
+
+    void Accept() => OnAccept?.Invoke();
+}
