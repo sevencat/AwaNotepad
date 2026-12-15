@@ -118,22 +118,73 @@ namespace textcmd
         return (uint32_t)count;
     }
 
+    // Convert a character offset (in LF-normalized text) to a monac line/column position.
+    static monac_pos_t PosAtOffset(const std::wstring& text, size_t offset)
+    {
+        uint32_t line = 0, col = 0;
+        size_t limit = std::min(offset, text.size());
+        for (size_t i = 0; i < limit; ++i)
+        {
+            if (text[i] == L'\n') { ++line; col = 0; }
+            else ++col;
+        }
+        return { line, col };
+    }
+
+    static void ApplySingleEdit(monac_editor_t* ed, monac_pos_t start, monac_pos_t end, const std::wstring& text)
+    {
+        monac_text_edit_t edit{};
+        edit.range.start = start;
+        edit.range.end = end;
+        edit.text = text.empty() ? L"" : text.c_str();
+        edit.len = text.size();
+        monac_apply_edits(ed, &edit, 1);
+    }
+
     static void ReplaceDocument(monac_editor_t* ed, const std::wstring& newTextLf,
         uint32_t anchorLine, uint32_t anchorCol, uint32_t activeLine, uint32_t activeCol,
         uint32_t oldLineCount, uint32_t oldLastLen)
     {
-        monac_text_edit_t edit{};
-        edit.range.start.line = 0;
-        edit.range.start.col = 0;
-        edit.range.end.line = oldLineCount > 0 ? oldLineCount - 1 : 0;
-        edit.range.end.col = oldLastLen;
-        edit.text = newTextLf.c_str();
-        edit.len = newTextLf.size();
-        monac_apply_edits(ed, &edit, 1);
+        (void)oldLineCount; (void)oldLastLen;
+        // monac invalidates projection lines based on each edit's offset (delta observer).
+        // Replacing the whole document with a single edit at (0,0) only marks the first line
+        // stale, so apply localized edits instead, mirroring how monac's own key input edits work.
+        std::wstring oldText = textfile::NormalizeToLf(GetText(ed));
+        if (oldText != newTextLf)
+        {
+            std::vector<std::wstring> oldLines = SplitLines(oldText);
+            std::vector<std::wstring> newLines = SplitLines(newTextLf);
+            if (oldLines.size() == newLines.size())
+            {
+                for (size_t i = 0; i < oldLines.size(); ++i)
+                {
+                    if (oldLines[i] != newLines[i])
+                    {
+                        ApplySingleEdit(ed, { (uint32_t)i, 0 }, { (uint32_t)i, (uint32_t)oldLines[i].size() }, newLines[i]);
+                    }
+                }
+            }
+            else
+            {
+                size_t prefix = 0;
+                size_t oldEnd = oldText.size();
+                size_t newEnd = newTextLf.size();
+                while (prefix < oldEnd && prefix < newEnd && oldText[prefix] == newTextLf[prefix]) ++prefix;
+                while (oldEnd > prefix && newEnd > prefix && oldText[oldEnd - 1] == newTextLf[newEnd - 1])
+                {
+                    --oldEnd;
+                    --newEnd;
+                }
+                monac_pos_t startPos = PosAtOffset(oldText, prefix);
+                monac_pos_t endPos = PosAtOffset(oldText, oldEnd);
+                std::wstring middle = newTextLf.substr(prefix, newEnd - prefix);
+                ApplySingleEdit(ed, startPos, endPos, middle);
+            }
+        }
 
-        std::vector<std::wstring> newLines = SplitLines(newTextLf);
-        monac_pos_t anchor = ClampPos({ anchorLine, anchorCol }, newLines);
-        monac_pos_t active = ClampPos({ activeLine, activeCol }, newLines);
+        std::vector<std::wstring> targetLines = SplitLines(newTextLf);
+        monac_pos_t anchor = ClampPos({ anchorLine, anchorCol }, targetLines);
+        monac_pos_t active = ClampPos({ activeLine, activeCol }, targetLines);
         SetSingleSelection(ed, anchor, active);
     }
 
@@ -161,31 +212,28 @@ namespace textcmd
     static void ReplaceSpan(monac_editor_t* ed, const DocState& state, monac_pos_t start, monac_pos_t end,
         const std::wstring& replacement, bool selectReplacement)
     {
-        size_t startOffset = OffsetOf(state.lines, start);
-        size_t endOffset = OffsetOf(state.lines, end);
-        std::wstring updated = state.text.substr(0, startOffset) + replacement + state.text.substr(std::min(endOffset, state.text.size()));
-        uint32_t oldLineCount = (uint32_t)state.lines.size();
-        uint32_t oldLastLen = (uint32_t)state.lines.back().size();
-        std::vector<std::wstring> newLines = SplitLines(updated);
+        (void)state;
+        std::wstring text = textfile::NormalizeToLf(replacement);
+        ApplySingleEdit(ed, start, end, text);
+        int newlines = 0;
+        int lastNl = -1;
+        for (int i = 0; i < (int)text.size(); ++i)
+        {
+            if (text[i] == L'\n')
+            {
+                ++newlines;
+                lastNl = i;
+            }
+        }
+        uint32_t endLine = newlines == 0 ? start.line : start.line + (uint32_t)newlines;
+        uint32_t endCol = newlines == 0 ? start.col + (uint32_t)text.size() : (uint32_t)(text.size() - lastNl - 1);
         if (selectReplacement)
         {
-            int newlines = 0;
-            int lastNl = -1;
-            for (int i = 0; i < (int)replacement.size(); ++i)
-            {
-                if (replacement[i] == L'\n')
-                {
-                    ++newlines;
-                    lastNl = i;
-                }
-            }
-            uint32_t endLine = newlines == 0 ? start.line : start.line + (uint32_t)newlines;
-            uint32_t endCol = newlines == 0 ? start.col + (uint32_t)replacement.size() : (uint32_t)(replacement.size() - lastNl - 1);
-            ReplaceWithLines(ed, newLines, start.line, start.col, endLine, endCol, oldLineCount, oldLastLen);
+            SetSingleSelection(ed, start, { endLine, endCol });
         }
         else
         {
-            ReplaceWithLines(ed, newLines, start.line, start.col, start.line, start.col, oldLineCount, oldLastLen);
+            SetSingleSelection(ed, start, start);
         }
     }
 
