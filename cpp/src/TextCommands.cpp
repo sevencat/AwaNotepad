@@ -8,61 +8,82 @@
 
 namespace textcmd
 {
+    struct Pos
+    {
+        uint32_t line = 0;
+        uint32_t col = 0;
+    };
+
     struct DocState
     {
         std::wstring text;
         std::vector<std::wstring> lines;
-        monac_selection_t selection{};
         uint32_t startLine = 0, startCol = 0, endLine = 0, endCol = 0;
+        uint32_t caretLine = 0, caretCol = 0;
         bool hasSelection = false;
 
-        uint32_t CaretLine() const { return selection.active.line; }
-        uint32_t CaretCol() const { return selection.active.col; }
+        uint32_t CaretLine() const { return caretLine; }
+        uint32_t CaretCol() const { return caretCol; }
     };
 
-    std::wstring GetText(monac_editor_t* ed)
+    static void Bind(HWND sci)
     {
-        size_t required = monac_get_text(ed, nullptr, 0);
-        if (required == 0) return L"";
-        std::wstring buf(required + 1, L'\0');
-        size_t written = monac_get_text(ed, buf.data(), required + 1);
-        if (written > buf.size()) written = buf.size();
-        buf.resize(written);
-        return buf;
+        if (sci != nullptr) InitScintillaHandle(sci);
     }
 
-    std::wstring GetLine(monac_editor_t* ed, uint32_t line)
+    std::wstring GetText(HWND sci)
     {
-        size_t required = monac_get_line(ed, line, nullptr, 0);
-        if (required == 0) return L"";
-        std::wstring buf(required + 1, L'\0');
-        size_t written = monac_get_line(ed, line, buf.data(), required + 1);
-        if (written > buf.size()) written = buf.size();
-        buf.resize(written);
-        return buf;
+        if (sci == nullptr) return L"";
+        Bind(sci);
+        Sci_Position len = SciCall_GetLength();
+        if (len <= 0) return L"";
+        std::string buf((size_t)len + 1, '\0');
+        SciCall_GetText(len + 1, buf.data());
+        buf.resize((size_t)len);
+        return textfile::NormalizeToLf(util::Utf8ToWide(buf));
     }
 
-    monac_pos_t PrimaryCaret(monac_editor_t* ed)
+    std::wstring GetLine(HWND sci, uint32_t line)
     {
-        monac_selection_t sel{};
-        size_t count = monac_get_selections(ed, &sel, 1);
-        if (count == 0) return { 0, 0 };
-        return sel.active;
+        if (sci == nullptr) return L"";
+        Bind(sci);
+        Sci_Line count = SciCall_GetLineCount();
+        if (count <= 0 || (Sci_Line)line >= count) return L"";
+        Sci_Position len = SciCall_GetLineLength((Sci_Line)line);
+        if (len <= 0) return L"";
+        std::string buf((size_t)len + 1, '\0');
+        SciCall_GetLine((Sci_Line)line, buf.data());
+        buf.resize((size_t)len);
+        while (!buf.empty() && (buf.back() == '\n' || buf.back() == '\r')) buf.pop_back();
+        return util::Utf8ToWide(buf);
+    }
+
+    CaretPos PrimaryCaret(HWND sci)
+    {
+        CaretPos result{};
+        if (sci == nullptr) return result;
+        Bind(sci);
+        Sci_Position pos = SciCall_GetCurrentPos();
+        result.line = (int)SciCall_LineFromPosition(pos);
+        result.col = (int)SciCall_GetColumn(pos);
+        return result;
     }
 
     static std::vector<std::wstring> SplitLines(const std::wstring& text)
     {
-        return util::Split(text, L'\n', false);
+        std::vector<std::wstring> lines = util::Split(text, L'\n', false);
+        if (lines.empty()) lines.push_back(L"");
+        return lines;
     }
 
-    static int ComparePos(monac_pos_t a, monac_pos_t b)
+    static int ComparePos(Pos a, Pos b)
     {
         if (a.line != b.line) return a.line < b.line ? -1 : 1;
         if (a.col != b.col) return a.col < b.col ? -1 : 1;
         return 0;
     }
 
-    static monac_pos_t ClampPos(monac_pos_t pos, const std::vector<std::wstring>& lines)
+    static Pos ClampPos(Pos pos, const std::vector<std::wstring>& lines)
     {
         if (lines.empty()) return { 0, 0 };
         uint32_t line = std::min<uint32_t>(pos.line, (uint32_t)(lines.size() - 1));
@@ -70,132 +91,7 @@ namespace textcmd
         return { line, col };
     }
 
-    static DocState GetState(monac_editor_t* ed)
-    {
-        DocState s;
-        s.text = textfile::NormalizeToLf(GetText(ed));
-        s.lines = SplitLines(s.text);
-        if (s.lines.empty()) s.lines.push_back(L"");
-        monac_selection_t primary{};
-        size_t count = monac_get_selections(ed, &primary, 1);
-        if (count == 0)
-        {
-            primary.anchor = { 0, 0 };
-            primary.active = { 0, 0 };
-        }
-        monac_pos_t a = ClampPos(primary.anchor, s.lines);
-        monac_pos_t b = ClampPos(primary.active, s.lines);
-        monac_pos_t start = ComparePos(a, b) <= 0 ? a : b;
-        monac_pos_t end = ComparePos(a, b) <= 0 ? b : a;
-        s.hasSelection = (start.line != end.line || start.col != end.col);
-        s.selection.anchor = start;
-        s.selection.active = end;
-        s.startLine = start.line;
-        s.startCol = start.col;
-        s.endLine = end.line;
-        s.endCol = end.col;
-        return s;
-    }
-
-    static void SetSingleSelection(monac_editor_t* ed, monac_pos_t anchor, monac_pos_t active)
-    {
-        monac_selection_t sel{};
-        sel.anchor = anchor;
-        sel.active = active;
-        monac_set_selections(ed, &sel, 1);
-    }
-
-    static uint32_t OldLineCount(monac_editor_t* ed, uint32_t& lastLen)
-    {
-        size_t count = monac_get_line_count(ed);
-        if (count == 0)
-        {
-            lastLen = 0;
-            return 1;
-        }
-        uint32_t last = (uint32_t)(count - 1);
-        lastLen = (uint32_t)GetLine(ed, last).size();
-        return (uint32_t)count;
-    }
-
-    // Convert a character offset (in LF-normalized text) to a monac line/column position.
-    static monac_pos_t PosAtOffset(const std::wstring& text, size_t offset)
-    {
-        uint32_t line = 0, col = 0;
-        size_t limit = std::min(offset, text.size());
-        for (size_t i = 0; i < limit; ++i)
-        {
-            if (text[i] == L'\n') { ++line; col = 0; }
-            else ++col;
-        }
-        return { line, col };
-    }
-
-    static void ApplySingleEdit(monac_editor_t* ed, monac_pos_t start, monac_pos_t end, const std::wstring& text)
-    {
-        monac_text_edit_t edit{};
-        edit.range.start = start;
-        edit.range.end = end;
-        edit.text = text.empty() ? L"" : text.c_str();
-        edit.len = text.size();
-        monac_apply_edits(ed, &edit, 1);
-    }
-
-    static void ReplaceDocument(monac_editor_t* ed, const std::wstring& newTextLf,
-        uint32_t anchorLine, uint32_t anchorCol, uint32_t activeLine, uint32_t activeCol,
-        uint32_t oldLineCount, uint32_t oldLastLen)
-    {
-        (void)oldLineCount; (void)oldLastLen;
-        // monac invalidates projection lines based on each edit's offset (delta observer).
-        // Replacing the whole document with a single edit at (0,0) only marks the first line
-        // stale, so apply localized edits instead, mirroring how monac's own key input edits work.
-        std::wstring oldText = textfile::NormalizeToLf(GetText(ed));
-        if (oldText != newTextLf)
-        {
-            std::vector<std::wstring> oldLines = SplitLines(oldText);
-            std::vector<std::wstring> newLines = SplitLines(newTextLf);
-            if (oldLines.size() == newLines.size())
-            {
-                for (size_t i = 0; i < oldLines.size(); ++i)
-                {
-                    if (oldLines[i] != newLines[i])
-                    {
-                        ApplySingleEdit(ed, { (uint32_t)i, 0 }, { (uint32_t)i, (uint32_t)oldLines[i].size() }, newLines[i]);
-                    }
-                }
-            }
-            else
-            {
-                size_t prefix = 0;
-                size_t oldEnd = oldText.size();
-                size_t newEnd = newTextLf.size();
-                while (prefix < oldEnd && prefix < newEnd && oldText[prefix] == newTextLf[prefix]) ++prefix;
-                while (oldEnd > prefix && newEnd > prefix && oldText[oldEnd - 1] == newTextLf[newEnd - 1])
-                {
-                    --oldEnd;
-                    --newEnd;
-                }
-                monac_pos_t startPos = PosAtOffset(oldText, prefix);
-                monac_pos_t endPos = PosAtOffset(oldText, oldEnd);
-                std::wstring middle = newTextLf.substr(prefix, newEnd - prefix);
-                ApplySingleEdit(ed, startPos, endPos, middle);
-            }
-        }
-
-        std::vector<std::wstring> targetLines = SplitLines(newTextLf);
-        monac_pos_t anchor = ClampPos({ anchorLine, anchorCol }, targetLines);
-        monac_pos_t active = ClampPos({ activeLine, activeCol }, targetLines);
-        SetSingleSelection(ed, anchor, active);
-    }
-
-    static void ReplaceWithLines(monac_editor_t* ed, const std::vector<std::wstring>& lines,
-        uint32_t anchorLine, uint32_t anchorCol, uint32_t activeLine, uint32_t activeCol,
-        uint32_t oldLineCount, uint32_t oldLastLen)
-    {
-        ReplaceDocument(ed, util::Join(lines, L"\n"), anchorLine, anchorCol, activeLine, activeCol, oldLineCount, oldLastLen);
-    }
-
-    static size_t OffsetOf(const std::vector<std::wstring>& lines, monac_pos_t pos)
+    static size_t OffsetOf(const std::vector<std::wstring>& lines, Pos pos)
     {
         size_t offset = 0;
         for (uint32_t i = 0; i < pos.line && i < lines.size(); ++i)
@@ -209,31 +105,128 @@ namespace textcmd
         return offset;
     }
 
-    static void ReplaceSpan(monac_editor_t* ed, const DocState& state, monac_pos_t start, monac_pos_t end,
+    static Sci_Position ByteOffsetOfPos(const std::wstring& text, Pos pos)
+    {
+        std::vector<std::wstring> lines = SplitLines(text);
+        Pos clamped = ClampPos(pos, lines);
+        size_t offset = OffsetOf(lines, clamped);
+        if (offset > text.size()) offset = text.size();
+        return (Sci_Position)util::WideToUtf8(text.substr(0, offset)).size();
+    }
+
+    static void SetSelectionByPos(HWND sci, const std::wstring& text, Pos anchor, Pos active)
+    {
+        if (sci == nullptr) return;
+        Bind(sci);
+        Sci_Position anchorByte = ByteOffsetOfPos(text, anchor);
+        Sci_Position activeByte = ByteOffsetOfPos(text, active);
+        SciCall_SetSel(anchorByte, activeByte);
+        SciCall_ScrollCaret();
+    }
+
+    static DocState GetState(HWND sci)
+    {
+        DocState s;
+        s.text = GetText(sci);
+        s.lines = SplitLines(s.text);
+        Bind(sci);
+        Sci_Position anchorByte = SciCall_GetAnchor();
+        Sci_Position activeByte = SciCall_GetCurrentPos();
+        Sci_Position totalBytes = (Sci_Position)util::WideToUtf8(s.text).size();
+        auto toPos = [&](Sci_Position bytePos) -> Pos {
+            if (bytePos < 0) bytePos = 0;
+            if (bytePos > totalBytes) bytePos = totalBytes;
+            Sci_Line line = SciCall_LineFromPosition(bytePos);
+            Sci_Position col = SciCall_GetColumn(bytePos);
+            return Pos{ (uint32_t)std::max<Sci_Line>(0, line), (uint32_t)std::max<Sci_Position>(0, col) };
+        };
+        Pos a = ClampPos(toPos(anchorByte), s.lines);
+        Pos b = ClampPos(toPos(activeByte), s.lines);
+        Pos start = ComparePos(a, b) <= 0 ? a : b;
+        Pos end = ComparePos(a, b) <= 0 ? b : a;
+        s.hasSelection = (start.line != end.line || start.col != end.col);
+        s.startLine = start.line;
+        s.startCol = start.col;
+        s.endLine = end.line;
+        s.endCol = end.col;
+        s.caretLine = end.line;
+        s.caretCol = end.col;
+        return s;
+    }
+
+    static void ApplySingleEdit(HWND sci, Sci_Position startByte, Sci_Position endByte, const std::string& utf8)
+    {
+        if (sci == nullptr) return;
+        Bind(sci);
+        SciCall_BeginUndoAction();
+        SciCall_SetTargetRange(startByte, endByte);
+        SciCall_ReplaceTarget((Sci_Position)utf8.size(), utf8.c_str());
+        SciCall_EndUndoAction();
+    }
+
+    static void ReplaceDocument(HWND sci, const std::wstring& newTextLf,
+        uint32_t anchorLine, uint32_t anchorCol, uint32_t activeLine, uint32_t activeCol)
+    {
+        if (sci == nullptr) return;
+        std::wstring oldText = GetText(sci);
+        if (oldText != newTextLf)
+        {
+            size_t prefix = 0;
+            size_t oldEnd = oldText.size();
+            size_t newEnd = newTextLf.size();
+            while (prefix < oldEnd && prefix < newEnd && oldText[prefix] == newTextLf[prefix]) ++prefix;
+            while (oldEnd > prefix && newEnd > prefix && oldText[oldEnd - 1] == newTextLf[newEnd - 1])
+            {
+                --oldEnd;
+                --newEnd;
+            }
+            Sci_Position startByte = (Sci_Position)util::WideToUtf8(oldText.substr(0, prefix)).size();
+            Sci_Position endByte = (Sci_Position)util::WideToUtf8(oldText.substr(0, oldEnd)).size();
+            std::string middle = util::WideToUtf8(newTextLf.substr(prefix, newEnd - prefix));
+            ApplySingleEdit(sci, startByte, endByte, middle);
+        }
+        std::vector<std::wstring> newLines = SplitLines(newTextLf);
+        Pos anchor = ClampPos({ anchorLine, anchorCol }, newLines);
+        Pos active = ClampPos({ activeLine, activeCol }, newLines);
+        SetSelectionByPos(sci, newTextLf, anchor, active);
+    }
+
+    static void ReplaceWithLines(HWND sci, const std::vector<std::wstring>& lines,
+        uint32_t anchorLine, uint32_t anchorCol, uint32_t activeLine, uint32_t activeCol)
+    {
+        ReplaceDocument(sci, util::Join(lines, L"\n"), anchorLine, anchorCol, activeLine, activeCol);
+    }
+
+    static void ReplaceSpan(HWND sci, const DocState& state, Pos start, Pos end,
         const std::wstring& replacement, bool selectReplacement)
     {
-        (void)state;
+        size_t startOffset = OffsetOf(state.lines, start);
+        size_t endOffset = OffsetOf(state.lines, end);
+        if (startOffset > state.text.size()) startOffset = state.text.size();
+        if (endOffset > state.text.size()) endOffset = state.text.size();
+        if (endOffset < startOffset) std::swap(startOffset, endOffset);
         std::wstring text = textfile::NormalizeToLf(replacement);
-        ApplySingleEdit(ed, start, end, text);
-        int newlines = 0;
-        int lastNl = -1;
-        for (int i = 0; i < (int)text.size(); ++i)
-        {
-            if (text[i] == L'\n')
-            {
-                ++newlines;
-                lastNl = i;
-            }
-        }
-        uint32_t endLine = newlines == 0 ? start.line : start.line + (uint32_t)newlines;
-        uint32_t endCol = newlines == 0 ? start.col + (uint32_t)text.size() : (uint32_t)(text.size() - lastNl - 1);
+        std::wstring updated = state.text.substr(0, startOffset) + text + state.text.substr(endOffset);
+        std::vector<std::wstring> newLines = SplitLines(updated);
         if (selectReplacement)
         {
-            SetSingleSelection(ed, start, { endLine, endCol });
+            int newlines = 0;
+            int lastNl = -1;
+            for (int i = 0; i < (int)text.size(); ++i)
+            {
+                if (text[i] == L'\n')
+                {
+                    ++newlines;
+                    lastNl = i;
+                }
+            }
+            uint32_t endLine = newlines == 0 ? start.line : start.line + (uint32_t)newlines;
+            uint32_t endCol = newlines == 0 ? start.col + (uint32_t)text.size() : (uint32_t)(text.size() - lastNl - 1);
+            ReplaceWithLines(sci, newLines, start.line, start.col, endLine, endCol);
         }
         else
         {
-            SetSingleSelection(ed, start, start);
+            ReplaceWithLines(sci, newLines, start.line, start.col, start.line, start.col);
         }
     }
 
@@ -257,39 +250,32 @@ namespace textcmd
         return { 0, (int)state.lines.size() - 1 };
     }
 
-    static void ApplyRangeEdit(monac_editor_t* ed, const DocState& s, const std::vector<std::wstring>& newLines, int first, int last)
+    static void ApplyRangeEdit(HWND sci, const DocState& s, const std::vector<std::wstring>& newLines)
     {
-        (void)first; (void)last;
         uint32_t anchorLine = (uint32_t)std::clamp((int)s.startLine, 0, (int)newLines.size() - 1);
         uint32_t activeLine = (uint32_t)std::clamp((int)s.endLine, 0, (int)newLines.size() - 1);
         uint32_t anchorCol = (uint32_t)std::min<size_t>(s.startCol, newLines[anchorLine].size());
         uint32_t activeCol = (uint32_t)std::min<size_t>(s.endCol, newLines[activeLine].size());
-        uint32_t oldLineCount = (uint32_t)s.lines.size();
-        uint32_t oldLastLen = (uint32_t)s.lines.back().size();
-        ReplaceWithLines(ed, newLines, anchorLine, anchorCol, activeLine, activeCol, oldLineCount, oldLastLen);
+        ReplaceWithLines(sci, newLines, anchorLine, anchorCol, activeLine, activeCol);
     }
 
-    void DuplicateLine(monac_editor_t* ed)
+    void DuplicateLine(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = SelectedLineRange(s);
         std::vector<std::wstring> lines = s.lines;
         std::vector<std::wstring> copy(lines.begin() + first, lines.begin() + last + 1);
         lines.insert(lines.begin() + last + 1, copy.begin(), copy.end());
         int newCaretLine = last + 1;
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
-        ReplaceWithLines(ed, lines, (uint32_t)newCaretLine, s.CaretCol(), (uint32_t)newCaretLine, s.CaretCol(), oldCount, oldLast);
+        ReplaceWithLines(sci, lines, (uint32_t)newCaretLine, s.CaretCol(), (uint32_t)newCaretLine, s.CaretCol());
     }
 
-    void DeleteLine(monac_editor_t* ed)
+    void DeleteLine(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         if (s.lines.size() <= 1)
         {
-            uint32_t oldLast = 0;
-            uint32_t oldCount = OldLineCount(ed, oldLast);
-            ReplaceDocument(ed, L"", 0, 0, 0, 0, oldCount, oldLast);
+            ReplaceDocument(sci, L"", 0, 0, 0, 0);
             return;
         }
         auto [first, last] = SelectedLineRange(s);
@@ -297,14 +283,12 @@ namespace textcmd
         lines.erase(lines.begin() + first, lines.begin() + last + 1);
         if (lines.empty()) lines.push_back(L"");
         int newLine = std::min(first, (int)lines.size() - 1);
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
-        ReplaceWithLines(ed, lines, (uint32_t)newLine, 0, (uint32_t)newLine, 0, oldCount, oldLast);
+        ReplaceWithLines(sci, lines, (uint32_t)newLine, 0, (uint32_t)newLine, 0);
     }
 
-    void MoveLine(monac_editor_t* ed, int delta)
+    void MoveLine(HWND sci, int delta)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = SelectedLineRange(s);
         if (delta < 0 && first == 0) return;
         if (delta > 0 && last >= (int)s.lines.size() - 1) return;
@@ -313,27 +297,24 @@ namespace textcmd
         lines.erase(lines.begin() + first, lines.begin() + last + 1);
         int insertAt = delta > 0 ? first + 1 : first - 1;
         lines.insert(lines.begin() + insertAt, block.begin(), block.end());
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
         if (s.hasSelection)
         {
             int anchorLine = (int)s.startLine + delta;
             int activeLine = (int)s.endLine + delta;
-            ReplaceWithLines(ed, lines,
+            ReplaceWithLines(sci, lines,
                 (uint32_t)std::clamp(anchorLine, 0, (int)lines.size() - 1), s.startCol,
-                (uint32_t)std::clamp(activeLine, 0, (int)lines.size() - 1), s.endCol,
-                oldCount, oldLast);
+                (uint32_t)std::clamp(activeLine, 0, (int)lines.size() - 1), s.endCol);
         }
         else
         {
             int newCaret = first + delta;
-            ReplaceWithLines(ed, lines, (uint32_t)newCaret, s.CaretCol(), (uint32_t)newCaret, s.CaretCol(), oldCount, oldLast);
+            ReplaceWithLines(sci, lines, (uint32_t)newCaret, s.CaretCol(), (uint32_t)newCaret, s.CaretCol());
         }
     }
 
-    void TrimTrailingBlanks(monac_editor_t* ed)
+    void TrimTrailingBlanks(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = DocumentOrSelectionLines(s);
         std::vector<std::wstring> lines = s.lines;
         bool changed = false;
@@ -348,12 +329,12 @@ namespace textcmd
             }
         }
         if (!changed) return;
-        ApplyRangeEdit(ed, s, lines, first, last);
+        ApplyRangeEdit(sci, s, lines);
     }
 
-    void RemoveBlankLines(monac_editor_t* ed)
+    void RemoveBlankLines(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = DocumentOrSelectionLines(s);
         std::vector<std::wstring> lines = s.lines;
         std::vector<std::wstring> kept;
@@ -366,14 +347,12 @@ namespace textcmd
         if (kept.size() == lines.size()) return;
         if (kept.empty()) kept.push_back(L"");
         int newLine = std::clamp(first, 0, (int)kept.size() - 1);
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
-        ReplaceWithLines(ed, kept, (uint32_t)newLine, 0, (uint32_t)newLine, 0, oldCount, oldLast);
+        ReplaceWithLines(sci, kept, (uint32_t)newLine, 0, (uint32_t)newLine, 0);
     }
 
-    void MergeBlankLines(monac_editor_t* ed)
+    void MergeBlankLines(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = DocumentOrSelectionLines(s);
         const auto& lines = s.lines;
         std::vector<std::wstring> result;
@@ -392,14 +371,12 @@ namespace textcmd
         if (!changed) return;
         if (result.empty()) result.push_back(L"");
         int newLine = std::clamp(first, 0, (int)result.size() - 1);
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
-        ReplaceWithLines(ed, result, (uint32_t)newLine, 0, (uint32_t)newLine, 0, oldCount, oldLast);
+        ReplaceWithLines(sci, result, (uint32_t)newLine, 0, (uint32_t)newLine, 0);
     }
 
-    void SortLines(monac_editor_t* ed, bool descending, bool ignoreCase)
+    void SortLines(HWND sci, bool descending, bool ignoreCase)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = DocumentOrSelectionLines(s);
         if (last <= first) return;
         std::vector<std::wstring> lines = s.lines;
@@ -409,7 +386,6 @@ namespace textcmd
         };
         std::stable_sort(slice.begin(), slice.end(), cmp);
         if (descending) std::reverse(slice.begin(), slice.end());
-        // Compare to decide whether to apply.
         bool same = true;
         for (size_t i = 0; i < slice.size(); ++i)
         {
@@ -417,12 +393,12 @@ namespace textcmd
         }
         if (same) return;
         for (size_t i = 0; i < slice.size(); ++i) lines[first + (int)i] = slice[i];
-        ApplyRangeEdit(ed, s, lines, first, last);
+        ApplyRangeEdit(sci, s, lines);
     }
 
-    void JoinLines(monac_editor_t* ed)
+    void JoinLines(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = SelectedLineRange(s);
         if (last >= (int)s.lines.size() - 1) return;
         std::vector<std::wstring> lines = s.lines;
@@ -432,15 +408,13 @@ namespace textcmd
         lines.erase(lines.begin() + first, lines.begin() + std::min((int)lines.size(), last + 2));
         lines.insert(lines.begin() + first, joined);
         int lineLen = (int)joined.size();
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
         int caretPos = std::min(caret, lineLen);
-        ReplaceWithLines(ed, lines, (uint32_t)first, (uint32_t)caretPos, (uint32_t)first, (uint32_t)caretPos, oldCount, oldLast);
+        ReplaceWithLines(sci, lines, (uint32_t)first, (uint32_t)caretPos, (uint32_t)first, (uint32_t)caretPos);
     }
 
-    void TransposeLines(monac_editor_t* ed)
+    void TransposeLines(HWND sci)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         auto [first, last] = SelectedLineRange(s);
         if (first <= 0) return;
         std::vector<std::wstring> lines = s.lines;
@@ -449,22 +423,19 @@ namespace textcmd
         lines.erase(lines.begin() + (first - 1), lines.begin() + last + 1);
         lines.insert(lines.begin() + (first - 1), block.begin(), block.end());
         lines.insert(lines.begin() + (first - 1 + (int)block.size()), above);
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
         if (s.hasSelection)
         {
-            ReplaceWithLines(ed, lines, (uint32_t)(s.startLine - 1), s.startCol, (uint32_t)(s.endLine - 1), s.endCol, oldCount, oldLast);
+            ReplaceWithLines(sci, lines, (uint32_t)(s.startLine - 1), s.startCol, (uint32_t)(s.endLine - 1), s.endCol);
         }
         else
         {
-            ReplaceWithLines(ed, lines, s.startLine - 1, s.startCol, s.startLine - 1, s.startCol, oldCount, oldLast);
+            ReplaceWithLines(sci, lines, s.startLine - 1, s.startCol, s.startLine - 1, s.startCol);
         }
     }
 
     static std::wstring MapCase(const std::wstring& s, DWORD flags)
     {
         if (s.empty()) return s;
-        // "!x!" is the documented invariant-locale name (LOCALE_NAME_INV_FRAG).
         const wchar_t* invLocale = L"!x!";
         int need = ::LCMapStringEx(invLocale, flags, s.c_str(), (int)s.size(), nullptr, 0, nullptr, nullptr, 0);
         if (need <= 0) return s;
@@ -573,9 +544,9 @@ namespace textcmd
         return s;
     }
 
-    void ConvertCase(monac_editor_t* ed, CaseStyle style)
+    void ConvertCase(HWND sci, CaseStyle style)
     {
-        DocState s = GetState(ed);
+        DocState s = GetState(sci);
         if (s.hasSelection)
         {
             size_t startOffset = OffsetOf(s.lines, { s.startLine, s.startCol });
@@ -586,7 +557,7 @@ namespace textcmd
             std::wstring selected = s.text.substr(startOffset, endOffset - startOffset);
             std::wstring converted = Transform(selected, style);
             if (converted == selected) return;
-            ReplaceSpan(ed, s, { s.startLine, s.startCol }, { s.endLine, s.endCol }, converted, true);
+            ReplaceSpan(sci, s, { s.startLine, s.startCol }, { s.endLine, s.endCol }, converted, true);
             return;
         }
         int line = (int)s.startLine;
@@ -596,34 +567,21 @@ namespace textcmd
         if (result == source) return;
         std::vector<std::wstring> lines = s.lines;
         lines[line] = result;
-        uint32_t oldLast = 0;
-        uint32_t oldCount = OldLineCount(ed, oldLast);
         uint32_t col = (uint32_t)std::min<size_t>(s.CaretCol(), result.size());
-        ReplaceWithLines(ed, lines, (uint32_t)line, col, (uint32_t)line, col, oldCount, oldLast);
+        ReplaceWithLines(sci, lines, (uint32_t)line, col, (uint32_t)line, col);
     }
 
-    void InsertAtCaret(monac_editor_t* ed, const std::wstring& textLf)
+    void InsertAtCaret(HWND sci, const std::wstring& textLf)
     {
-        DocState s = GetState(ed);
+        if (sci == nullptr) return;
+        Bind(sci);
         std::wstring inserted = textfile::NormalizeToLf(textLf);
-        if (s.hasSelection)
-        {
-            ReplaceSpan(ed, s, { s.startLine, s.startCol }, { s.endLine, s.endCol }, inserted, false);
-            return;
-        }
-        ReplaceSpan(ed, s, { s.startLine, s.startCol }, { s.startLine, s.startCol }, inserted, false);
-        int newlines = 0;
-        int lastNl = -1;
-        for (int i = 0; i < (int)inserted.size(); ++i)
-        {
-            if (inserted[i] == L'\n') { ++newlines; lastNl = i; }
-        }
-        uint32_t endLine = s.startLine + (uint32_t)newlines;
-        uint32_t endCol = newlines == 0 ? s.startCol + (uint32_t)inserted.size() : (uint32_t)(inserted.size() - lastNl - 1);
-        SetSingleSelection(ed, { endLine, endCol }, { endLine, endCol });
+        std::string utf8 = util::WideToUtf8(inserted);
+        SciCall_ReplaceSel(utf8.c_str());
+        SciCall_ScrollCaret();
     }
 
-    void InsertDateTime(monac_editor_t* ed, DateTimeKind kind)
+    void InsertDateTime(HWND sci, DateTimeKind kind)
     {
         SYSTEMTIME st{};
         if (kind == DateTimeKind::UtcDateTime) ::GetSystemTime(&st);
@@ -646,26 +604,28 @@ namespace textcmd
             text = buf;
             break;
         }
-        InsertAtCaret(ed, text);
+        InsertAtCaret(sci, text);
     }
 
-    void GoToLine(monac_editor_t* ed, int line1Based, int col1Based)
+    void GoToLine(HWND sci, int line1Based, int col1Based)
     {
-        int lineCount = (int)monac_get_line_count(ed);
+        if (sci == nullptr) return;
+        Bind(sci);
+        int lineCount = (int)SciCall_GetLineCount();
         if (lineCount <= 0) return;
         int line = std::clamp(line1Based - 1, 0, lineCount - 1);
-        std::wstring lineText = GetLine(ed, (uint32_t)line);
+        std::wstring lineText = GetLine(sci, (uint32_t)line);
         int col = std::clamp(col1Based - 1, 0, (int)lineText.size());
-        monac_pos_t pos{ (uint32_t)line, (uint32_t)col };
-        SetSingleSelection(ed, pos, pos);
+        std::string prefix = util::WideToUtf8(lineText.substr(0, (size_t)col));
+        Sci_Position pos = SciCall_PositionFromLine((Sci_Line)line) + (Sci_Position)prefix.size();
+        SciCall_SetSel(pos, pos);
+        SciCall_ScrollCaret();
     }
 
-    void SelectAll(monac_editor_t* ed)
+    void SelectAll(HWND sci)
     {
-        int lines = (int)monac_get_line_count(ed);
-        if (lines <= 0) return;
-        uint32_t lastLine = (uint32_t)(lines - 1);
-        uint32_t lastCol = (uint32_t)GetLine(ed, lastLine).size();
-        SetSingleSelection(ed, { 0, 0 }, { lastLine, lastCol });
+        if (sci == nullptr) return;
+        Bind(sci);
+        SciCall_SelectAll();
     }
 }

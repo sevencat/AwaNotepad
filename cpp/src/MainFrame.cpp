@@ -575,7 +575,7 @@ void CMainFrame::RebuildMenu()
 
     // View
     HMENU viewMenu = ::CreatePopupMenu();
-    addLocCheck(viewMenu, IDM_VIEW_WRAP, L"menu.view.wordWrap", active && active->wrapMode == MONAC_WRAP_WORD);
+    addLocCheck(viewMenu, IDM_VIEW_WRAP, L"menu.view.wordWrap", active && active->wrapMode == WrapMode::Word);
     addLocCheck(viewMenu, IDM_VIEW_LINE_NUMBERS, L"menu.view.lineNumbers", active ? active->showLineNumbers : true);
     addLocCheck(viewMenu, IDM_VIEW_INDENT_GUIDES, L"menu.view.indentGuides", active ? active->showIndentGuides : true);
     addLocCheck(viewMenu, IDM_VIEW_TOOLBAR, L"menu.view.showToolbar", App().toolbarVisible);
@@ -751,9 +751,9 @@ void CMainFrame::ToggleToolbar()
 void CMainFrame::ToggleWrap()
 {
     DocumentSession* s = ActiveSession();
-    if (!s || !s->editor) return;
-    s->wrapMode = (s->wrapMode == MONAC_WRAP_WORD) ? MONAC_WRAP_OFF : MONAC_WRAP_WORD;
-    App().prefs.wordWrap = (s->wrapMode == MONAC_WRAP_WORD);
+    if (!s || !s->hwnd) return;
+    s->wrapMode = (s->wrapMode == WrapMode::Word) ? WrapMode::Off : WrapMode::Word;
+    App().prefs.wordWrap = (s->wrapMode == WrapMode::Word);
     docs_.ApplySessionOptions(s);
     docs_.UpdateStatus();
     docs_.NotifyViewChanged(s);
@@ -765,7 +765,7 @@ void CMainFrame::ToggleWrap()
 void CMainFrame::ToggleLineNumbers()
 {
     DocumentSession* s = ActiveSession();
-    if (!s || !s->editor) return;
+    if (!s || !s->hwnd) return;
     s->showLineNumbers = !s->showLineNumbers;
     App().prefs.showLineNumbers = s->showLineNumbers;
     docs_.ApplySessionOptions(s);
@@ -779,7 +779,7 @@ void CMainFrame::ToggleLineNumbers()
 void CMainFrame::ToggleIndentGuides()
 {
     DocumentSession* s = ActiveSession();
-    if (!s || !s->editor) return;
+    if (!s || !s->hwnd) return;
     s->showIndentGuides = !s->showIndentGuides;
     App().prefs.showIndentGuides = s->showIndentGuides;
     docs_.ApplySessionOptions(s);
@@ -974,15 +974,19 @@ void CMainFrame::SendEditorMessage(UINT msg)
 {
     DocumentSession* s = ActiveSession();
     if (!s || !s->hwnd) return;
-    ::SendMessageW(s->hwnd, msg, 0, 0);
+    s->BindSci();
+    if (msg == WM_CUT) SciCall_Cut(false);
+    else if (msg == WM_COPY) SciCall_Copy(false);
+    else if (msg == WM_PASTE) SciCall_Paste(false);
+    else ::SendMessageW(s->hwnd, msg, 0, 0);
     FocusEditor();
 }
 
-void CMainFrame::EditCommand(const std::function<void(monac_editor_t*)>& fn)
+void CMainFrame::EditCommand(const std::function<void(HWND)>& fn)
 {
     DocumentSession* s = ActiveSession();
-    if (!s || !s->editor) return;
-    fn(s->editor);
+    if (!s || !s->hwnd) return;
+    fn(s->hwnd);
     docs_.UpdateStatus();
     docs_.NotifyViewChanged(s);
     RebuildMenu();
@@ -1015,25 +1019,161 @@ void CMainFrame::ShowAboutDialog()
     FocusEditor();
 }
 
+LRESULT CMainFrame::OnNotify(UINT, WPARAM, LPARAM lParam, BOOL&)
+{
+    docs_.HandleEditorNotify(lParam);
+    return 0;
+}
+
+static bool SciSelectionMatches(HWND sci, const std::wstring& findText, bool matchCase)
+{
+    InitScintillaHandle(sci);
+    Sci_Position len = SciCall_GetSelTextLength();
+    if (len <= 1) return false;
+    std::string buf((size_t)len + 1, '\0');
+    SciCall_GetSelText(buf.data());
+    std::wstring selected = util::Utf8ToWide(buf.c_str());
+    if (matchCase) return selected == findText;
+    return util::IEquals(selected, findText);
+}
+
+static bool FindNextInSci(HWND sci, const std::wstring& findText, bool matchCase)
+{
+    if (sci == nullptr || findText.empty()) return false;
+    InitScintillaHandle(sci);
+    std::wstring text = textcmd::GetText(sci);
+    if (text.empty()) return false;
+    std::wstring hay = matchCase ? text : util::ToLower(text);
+    std::wstring needle = matchCase ? findText : util::ToLower(findText);
+    if (needle.empty()) return false;
+    std::string utf8 = util::WideToUtf8(text);
+    Sci_Position selEnd = SciCall_GetSelectionEnd();
+    if (selEnd < 0) selEnd = 0;
+    if (selEnd > (Sci_Position)utf8.size()) selEnd = (Sci_Position)utf8.size();
+    size_t startWide = util::Utf8ToWide(utf8.substr(0, (size_t)selEnd)).size();
+    size_t found = hay.find(needle, startWide);
+    if (found == std::wstring::npos && startWide > 0) found = hay.find(needle, 0);
+    if (found == std::wstring::npos) return false;
+    Sci_Position startByte = (Sci_Position)util::WideToUtf8(text.substr(0, found)).size();
+    Sci_Position endByte = (Sci_Position)util::WideToUtf8(text.substr(0, found + needle.size())).size();
+    SciCall_SetSel(startByte, endByte);
+    SciCall_ScrollCaret();
+    return true;
+}
+
+static bool ReplaceCurrentInSci(HWND sci, const std::wstring& findText, const std::wstring& replaceText, bool matchCase)
+{
+    if (sci == nullptr || findText.empty()) return false;
+    InitScintillaHandle(sci);
+    if (!SciSelectionMatches(sci, findText, matchCase)) return false;
+    std::string utf8 = util::WideToUtf8(textfile::NormalizeToLf(replaceText));
+    SciCall_ReplaceSel(utf8.c_str());
+    return true;
+}
+
+static int ReplaceAllInSci(HWND sci, const std::wstring& findText, const std::wstring& replaceText, bool matchCase)
+{
+    if (sci == nullptr || findText.empty()) return 0;
+    InitScintillaHandle(sci);
+    std::wstring text = textcmd::GetText(sci);
+    std::wstring hay = matchCase ? text : util::ToLower(text);
+    std::wstring needle = matchCase ? findText : util::ToLower(findText);
+    std::wstring replacement = textfile::NormalizeToLf(replaceText);
+    std::wstring result;
+    result.reserve(text.size());
+    size_t pos = 0;
+    size_t searchPos = 0;
+    int count = 0;
+    while (true)
+    {
+        size_t found = hay.find(needle, searchPos);
+        if (found == std::wstring::npos) break;
+        result.append(text, pos, found - pos);
+        result += replacement;
+        pos = found + needle.size();
+        searchPos = pos;
+        ++count;
+    }
+    if (count == 0) return 0;
+    result.append(text, pos, std::wstring::npos);
+    size_t prefix = 0, oldEnd = text.size(), newEnd = result.size();
+    while (prefix < oldEnd && prefix < newEnd && text[prefix] == result[prefix]) ++prefix;
+    while (oldEnd > prefix && newEnd > prefix && text[oldEnd - 1] == result[newEnd - 1]) { --oldEnd; --newEnd; }
+    Sci_Position startByte = (Sci_Position)util::WideToUtf8(text.substr(0, prefix)).size();
+    Sci_Position endByte = (Sci_Position)util::WideToUtf8(text.substr(0, oldEnd)).size();
+    std::string middle = util::WideToUtf8(result.substr(prefix, newEnd - prefix));
+    SciCall_BeginUndoAction();
+    SciCall_SetTargetRange(startByte, endByte);
+    SciCall_ReplaceTarget((Sci_Position)middle.size(), middle.c_str());
+    SciCall_EndUndoAction();
+    return count;
+}
+
+void CMainFrame::ShowFindDialog(bool replace)
+{
+    DocumentSession* s = ActiveSession();
+    if (!s || !s->hwnd) return;
+    static std::wstring lastFind;
+    static std::wstring lastReplace;
+    s->BindSci();
+    std::wstring initialFind;
+    Sci_Position selLen = SciCall_GetSelTextLength();
+    if (selLen > 1)
+    {
+        std::string buf((size_t)selLen + 1, '\0');
+        SciCall_GetSelText(buf.data());
+        std::wstring sel = util::Utf8ToWide(buf.c_str());
+        if (sel.find(L'\n') == std::wstring::npos && sel.find(L'\r') == std::wstring::npos) initialFind = sel;
+    }
+    CFindDialog dlg;
+    dlg.withReplace = replace;
+    dlg.initialFind = initialFind.empty() ? lastFind : initialFind;
+    dlg.initialReplace = lastReplace;
+    dlg.onAction = [this](const std::wstring& find, const std::wstring& rep, bool matchCase, CFindDialog::Action action)
+    {
+        lastFind = find;
+        lastReplace = rep;
+        DocumentSession* cur = ActiveSession();
+        if (!cur || !cur->hwnd) return;
+        cur->BindSci();
+        if (action == CFindDialog::Action::FindNext)
+        {
+            FindNextInSci(cur->hwnd, find, matchCase);
+        }
+        else if (action == CFindDialog::Action::Replace)
+        {
+            ReplaceCurrentInSci(cur->hwnd, find, rep, matchCase);
+            FindNextInSci(cur->hwnd, find, matchCase);
+        }
+        else
+        {
+            ReplaceAllInSci(cur->hwnd, find, rep, matchCase);
+        }
+        docs_.UpdateStatus();
+        docs_.NotifyViewChanged(cur);
+    };
+    dlg.DoModal(m_hWnd);
+    FocusEditor();
+}
+
 void CMainFrame::ShowGoToLineDialog()
 {
     DocumentSession* s = ActiveSession();
-    if (!s) return;
+    if (!s || !s->hwnd) return;
     int maxLine = std::max(1, s->LineCount());
-    monac_pos_t caret = textcmd::PrimaryCaret(s->editor);
+    textcmd::CaretPos caret = textcmd::PrimaryCaret(s->hwnd);
     CGoToLineDialog dlg;
     dlg.maxLine = maxLine;
-    dlg.currentLine = (int)caret.line + 1;
-    dlg.currentColumn = (int)caret.col + 1;
+    dlg.currentLine = caret.line + 1;
+    dlg.currentColumn = caret.col + 1;
     int targetLine = 1, targetCol = 1;
     dlg.onGo = [&](int line, int col) { targetLine = line; targetCol = col; };
     if (dlg.DoModal(m_hWnd) == IDOK)
     {
         DocumentSession* cur = ActiveSession();
-        if (cur)
+        if (cur && cur->hwnd)
         {
-            textcmd::GoToLine(cur->editor, targetLine, targetCol);
-            monac_find_bar_close(cur->editor);
+            textcmd::GoToLine(cur->hwnd, targetLine, targetCol);
             FocusEditor();
         }
     }
@@ -1147,7 +1287,7 @@ bool CMainFrame::HandleShortcut(uint32_t vk, bool ctrl, bool shift, bool alt)
             {
                 if (ActiveSession())
                 {
-                    textcmd::SelectAll(ActiveSession()->editor);
+                    textcmd::SelectAll(ActiveSession()->hwnd);
                     FocusEditor();
                     return true;
                 }
@@ -1155,24 +1295,19 @@ bool CMainFrame::HandleShortcut(uint32_t vk, bool ctrl, bool shift, bool alt)
             return false;
         case 'F':
         case 'H':
-        {
-            DocumentSession* s = ActiveSession();
-            if (!s) return true;
-            monac_find_bar_open(s->editor, vk == 'H' ? true : false);
-            FocusEditor();
+            ShowFindDialog(vk == 'H');
             return true;
-        }
         case 'D':
             if (shift) EditCommand(textcmd::DeleteLine); else EditCommand(textcmd::DuplicateLine);
             return true;
         case 'U':
-            EditCommand([shift](monac_editor_t* ed) { textcmd::ConvertCase(ed, shift ? textcmd::CaseStyle::Upper : textcmd::CaseStyle::Lower); });
+            EditCommand([shift](HWND sci) { textcmd::ConvertCase(sci, shift ? textcmd::CaseStyle::Upper : textcmd::CaseStyle::Lower); });
             return true;
         case 'J':
             EditCommand(textcmd::JoinLines);
             return true;
         case VK_F5:
-            EditCommand([](monac_editor_t* ed) { textcmd::InsertDateTime(ed, textcmd::DateTimeKind::LongDate); });
+            EditCommand([](HWND sci) { textcmd::InsertDateTime(sci, textcmd::DateTimeKind::LongDate); });
             return true;
         case VK_TAB:
             docs_.CycleActive(shift ? -1 : 1);
@@ -1228,7 +1363,7 @@ bool CMainFrame::HandleShortcut(uint32_t vk, bool ctrl, bool shift, bool alt)
     {
         if (vk == 'U')
         {
-            EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Invert); });
+            EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Invert); });
             return true;
         }
     }
@@ -1236,12 +1371,12 @@ bool CMainFrame::HandleShortcut(uint32_t vk, bool ctrl, bool shift, bool alt)
     {
         switch (vk)
         {
-        case VK_UP: EditCommand([](monac_editor_t* ed) { textcmd::MoveLine(ed, -1); }); return true;
-        case VK_DOWN: EditCommand([](monac_editor_t* ed) { textcmd::MoveLine(ed, 1); }); return true;
+        case VK_UP: EditCommand([](HWND sci) { textcmd::MoveLine(sci, -1); }); return true;
+        case VK_DOWN: EditCommand([](HWND sci) { textcmd::MoveLine(sci, 1); }); return true;
         case 'T': EditCommand(textcmd::TrimTrailingBlanks); return true;
         case 'R': EditCommand(textcmd::RemoveBlankLines); return true;
         case 'B': EditCommand(textcmd::MergeBlankLines); return true;
-        case 'O': EditCommand([](monac_editor_t* ed) { textcmd::SortLines(ed, false, true); }); return true;
+        case 'O': EditCommand([](HWND sci) { textcmd::SortLines(sci, false, true); }); return true;
         case 'S': EditCommand(textcmd::TransposeLines); return true;
         default: break;
         }
@@ -1291,39 +1426,49 @@ LRESULT CMainFrame::OnCommand(UINT, WPARAM wParam, LPARAM, BOOL&)
     case IDM_FILE_EXIT: RequestExit(); break;
 
     case IDM_EDIT_UNDO:
-        if (ActiveSession()) { monac_undo(ActiveSession()->editor); docs_.NotifyViewChanged(ActiveSession()); }
+        if (DocumentSession* s = ActiveSession(); s && s->hwnd)
+        {
+            s->BindSci();
+            SciCall_Undo();
+            docs_.NotifyViewChanged(s);
+        }
         FocusEditor();
         break;
     case IDM_EDIT_REDO:
-        if (ActiveSession()) { monac_redo(ActiveSession()->editor); docs_.NotifyViewChanged(ActiveSession()); }
+        if (DocumentSession* s = ActiveSession(); s && s->hwnd)
+        {
+            s->BindSci();
+            SciCall_Redo();
+            docs_.NotifyViewChanged(s);
+        }
         FocusEditor();
         break;
     case IDM_EDIT_CUT: SendEditorMessage(WM_CUT); break;
     case IDM_EDIT_COPY: SendEditorMessage(WM_COPY); break;
     case IDM_EDIT_PASTE: SendEditorMessage(WM_PASTE); break;
     case IDM_EDIT_SELECT_ALL:
-        if (ActiveSession()) { textcmd::SelectAll(ActiveSession()->editor); FocusEditor(); }
+        if (ActiveSession()) { textcmd::SelectAll(ActiveSession()->hwnd); FocusEditor(); }
         break;
     case IDM_EDIT_DUPLICATE_LINE: EditCommand(textcmd::DuplicateLine); break;
     case IDM_EDIT_DELETE_LINE: EditCommand(textcmd::DeleteLine); break;
-    case IDM_EDIT_MOVE_LINE_UP: EditCommand([](monac_editor_t* ed) { textcmd::MoveLine(ed, -1); }); break;
-    case IDM_EDIT_MOVE_LINE_DOWN: EditCommand([](monac_editor_t* ed) { textcmd::MoveLine(ed, 1); }); break;
+    case IDM_EDIT_MOVE_LINE_UP: EditCommand([](HWND sci) { textcmd::MoveLine(sci, -1); }); break;
+    case IDM_EDIT_MOVE_LINE_DOWN: EditCommand([](HWND sci) { textcmd::MoveLine(sci, 1); }); break;
     case IDM_EDIT_JOIN_LINES: EditCommand(textcmd::JoinLines); break;
     case IDM_EDIT_TRANSPOSE_LINES: EditCommand(textcmd::TransposeLines); break;
     case IDM_EDIT_TRIM_TRAILING: EditCommand(textcmd::TrimTrailingBlanks); break;
     case IDM_EDIT_REMOVE_BLANK: EditCommand(textcmd::RemoveBlankLines); break;
     case IDM_EDIT_MERGE_BLANK: EditCommand(textcmd::MergeBlankLines); break;
-    case IDM_EDIT_SORT_ASC: EditCommand([](monac_editor_t* ed) { textcmd::SortLines(ed, false, true); }); break;
-    case IDM_EDIT_SORT_DESC: EditCommand([](monac_editor_t* ed) { textcmd::SortLines(ed, true, true); }); break;
-    case IDM_EDIT_UPPER: EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Upper); }); break;
-    case IDM_EDIT_LOWER: EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Lower); }); break;
-    case IDM_EDIT_INVERT: EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Invert); }); break;
-    case IDM_EDIT_TITLE: EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Title); }); break;
-    case IDM_EDIT_SENTENCE: EditCommand([](monac_editor_t* ed) { textcmd::ConvertCase(ed, textcmd::CaseStyle::Sentence); }); break;
-    case IDM_EDIT_INSERT_DATETIME: EditCommand([](monac_editor_t* ed) { textcmd::InsertDateTime(ed, textcmd::DateTimeKind::LongDate); }); break;
-    case IDM_EDIT_INSERT_SHORTDATE: EditCommand([](monac_editor_t* ed) { textcmd::InsertDateTime(ed, textcmd::DateTimeKind::ShortDate); }); break;
-    case IDM_EDIT_INSERT_UTC: EditCommand([](monac_editor_t* ed) { textcmd::InsertDateTime(ed, textcmd::DateTimeKind::UtcDateTime); }); break;
-    case IDM_EDIT_INSERT_UNIX: EditCommand([](monac_editor_t* ed) { textcmd::InsertDateTime(ed, textcmd::DateTimeKind::UnixTimestamp); }); break;
+    case IDM_EDIT_SORT_ASC: EditCommand([](HWND sci) { textcmd::SortLines(sci, false, true); }); break;
+    case IDM_EDIT_SORT_DESC: EditCommand([](HWND sci) { textcmd::SortLines(sci, true, true); }); break;
+    case IDM_EDIT_UPPER: EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Upper); }); break;
+    case IDM_EDIT_LOWER: EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Lower); }); break;
+    case IDM_EDIT_INVERT: EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Invert); }); break;
+    case IDM_EDIT_TITLE: EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Title); }); break;
+    case IDM_EDIT_SENTENCE: EditCommand([](HWND sci) { textcmd::ConvertCase(sci, textcmd::CaseStyle::Sentence); }); break;
+    case IDM_EDIT_INSERT_DATETIME: EditCommand([](HWND sci) { textcmd::InsertDateTime(sci, textcmd::DateTimeKind::LongDate); }); break;
+    case IDM_EDIT_INSERT_SHORTDATE: EditCommand([](HWND sci) { textcmd::InsertDateTime(sci, textcmd::DateTimeKind::ShortDate); }); break;
+    case IDM_EDIT_INSERT_UTC: EditCommand([](HWND sci) { textcmd::InsertDateTime(sci, textcmd::DateTimeKind::UtcDateTime); }); break;
+    case IDM_EDIT_INSERT_UNIX: EditCommand([](HWND sci) { textcmd::InsertDateTime(sci, textcmd::DateTimeKind::UnixTimestamp); }); break;
     case IDM_EDIT_INSERT_GUID:
     {
         GUID g{};
@@ -1332,17 +1477,13 @@ LRESULT CMainFrame::OnCommand(UINT, WPARAM wParam, LPARAM, BOOL&)
         swprintf_s(buf, L"%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
             g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
         std::wstring text = buf;
-        EditCommand([text](monac_editor_t* ed) { textcmd::InsertAtCaret(ed, text); });
+        EditCommand([text](HWND sci) { textcmd::InsertAtCaret(sci, text); });
         break;
     }
 
     case IDM_SEARCH_FIND:
     case IDM_SEARCH_REPLACE:
-        if (ActiveSession())
-        {
-            monac_find_bar_open(ActiveSession()->editor, id == IDM_SEARCH_REPLACE ? true : false);
-            FocusEditor();
-        }
+        ShowFindDialog(id == IDM_SEARCH_REPLACE);
         break;
     case IDM_SEARCH_GOTO: ShowGoToLineDialog(); break;
 

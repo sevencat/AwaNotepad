@@ -5,6 +5,7 @@
 #define IDD_SETTINGS 102
 #define IDD_ABOUT 103
 #define IDD_GOTO 104
+#define IDD_FIND 105
 
 /* Settings dialog controls */
 #define IDC_UI_FONT_LABEL 1101
@@ -38,6 +39,16 @@
 #define IDC_GOTO_COL_LABEL 1303
 #define IDC_GOTO_COL_EDIT 1304
 #define IDC_GOTO_ERROR 1305
+
+/* Find/Replace dialog controls */
+#define IDC_FIND_LABEL 1401
+#define IDC_FIND_EDIT 1402
+#define IDC_FIND_REPLACE_LABEL 1403
+#define IDC_FIND_REPLACE_EDIT 1404
+#define IDC_FIND_MATCH_CASE 1405
+#define IDC_FIND_NEXT 1406
+#define IDC_FIND_REPLACE_BTN 1407
+#define IDC_FIND_REPLACE_ALL_BTN 1408
 
 /* Commands */
 #define IDM_FILE_NEW 2001

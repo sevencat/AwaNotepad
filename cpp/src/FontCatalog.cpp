@@ -3,6 +3,8 @@
 #include "Localization.h"
 #include "Util.h"
 
+#include <dwrite.h>
+
 namespace fontcatalog
 {
     static const std::vector<std::wstring>& FallbackFamilies()
@@ -130,6 +132,49 @@ namespace fontcatalog
         ::RegCloseKey(key);
     }
 
+    // Enumerates font families from DirectWrite so per-user fonts installed under
+    // %LOCALAPPDATA%\Microsoft\Windows\Fonts (registered in HKCU, not HKLM) are included,
+    // and the names are the English family names that DirectWrite/Scintilla accept.
+    static bool CollectFromDirectWrite(std::unordered_set<std::wstring>& set)
+    {
+        IDWriteFactory* factory = nullptr;
+        if (FAILED(::DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&factory)) || factory == nullptr)
+        {
+            return false;
+        }
+        IDWriteFontCollection* collection = nullptr;
+        HRESULT hr = factory->GetSystemFontCollection(&collection, FALSE);
+        if (FAILED(hr) || collection == nullptr)
+        {
+            factory->Release();
+            return false;
+        }
+        UINT32 count = collection->GetFontFamilyCount();
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            IDWriteFontFamily* family = nullptr;
+            if (FAILED(collection->GetFontFamily(i, &family)) || family == nullptr) continue;
+            IDWriteLocalizedStrings* names = nullptr;
+            if (SUCCEEDED(family->GetFamilyNames(&names)) && names != nullptr)
+            {
+                UINT32 index = 0;
+                BOOL exists = FALSE;
+                names->FindLocaleName(L"en-us", &index, &exists);
+                if (!exists || index >= names->GetCount()) index = 0;
+                wchar_t buf[256] = {};
+                if (SUCCEEDED(names->GetString(index, buf, 256)) && buf[0] != L'\0')
+                {
+                    set.insert(buf);
+                }
+                names->Release();
+            }
+            family->Release();
+        }
+        collection->Release();
+        factory->Release();
+        return count > 0;
+    }
+
     const std::vector<std::wstring>& GetInstalledFamilies()
     {
         static std::vector<std::wstring> cached;
@@ -138,15 +183,17 @@ namespace fontcatalog
             return cached;
         }
         std::unordered_set<std::wstring> set;
-        std::vector<std::wstring> ordered;
         for (const auto& name : FallbackFamilies())
         {
             set.insert(name);
-            ordered.push_back(name);
         }
-        CollectFromRegistry(set, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
-        CollectFromRegistry(set, L"SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
-        ordered.clear();
+        if (!CollectFromDirectWrite(set))
+        {
+            // Fallback: registry based enumeration (may miss per-user fonts).
+            CollectFromRegistry(set, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
+            CollectFromRegistry(set, L"SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
+        }
+        std::vector<std::wstring> ordered;
         for (const auto& name : set)
         {
             if (!util::Trim(name).empty()) ordered.push_back(name);

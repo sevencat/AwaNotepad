@@ -7,17 +7,10 @@
 #include "LanguageMap.h"
 #include "TextEncoding.h"
 
-struct MonacOptionsData
+enum class WrapMode
 {
-    std::wstring fontFamily = L"Consolas";
-    float fontSize = 14.0f;
-    uint32_t tabSize = 4;
-    bool insertSpaces = true;
-    monac_wrap_mode_t wrapMode = MONAC_WRAP_OFF;
-    monac_eol_mode_t eolMode = MONAC_EOL_CRLF;
-    bool showLineNumbers = true;
-    bool showIndentGuides = true;
-    bool hasTheme = true;
+    Off,
+    Word,
 };
 
 struct StatusSnapshot
@@ -44,8 +37,8 @@ public:
 
     int id = 0;
     int untitledNumber = 0;
-    monac_editor_t* editor = nullptr;
-    HWND hwnd = nullptr;
+    HWND hwnd = nullptr;          // Scintilla editor window
+    HANDLE sci = nullptr;         // Scintilla direct function pointer (SCI_GETDIRECTPOINTER)
     DocumentManager* manager = nullptr;
 
     std::wstring filePath;
@@ -54,13 +47,14 @@ public:
     bool isModified = false;
     bool isReadOnly = false;
     bool isLargeFile = false;
-    monac_wrap_mode_t wrapMode = MONAC_WRAP_OFF;
+    WrapMode wrapMode = WrapMode::Off;
     bool showLineNumbers = true;
     bool showIndentGuides = true;
     LanguageInfo language;
     int cursorLine = 0;
     int cursorColumn = 0;
     bool loading = false;
+    int marginDigits = 0;
 
     std::wstring DisplayName() const;
     std::wstring GetTextLf() const;
@@ -71,9 +65,12 @@ public:
     void NotifyViewChanged();
     int LineCount() const;
 
-    // Callback targets invoked by monac (via manager).
+    // Makes this session's Scintilla handle the active one for SciCall_* helpers.
+    void BindSci() const;
+
+    // Callback targets invoked by editor notifications (via manager).
     void HandleTextChanged();
-    void HandleCursorChanged(monac_pos_t pos);
+    void HandleCursorChanged(int line, int col);
 
     void DestroyEditor();
 };
@@ -91,15 +88,10 @@ public:
     const std::vector<std::unique_ptr<DocumentSession>>& Sessions() const { return sessions_; }
     int ActiveIndex() const { return activeIndex_; }
     int IndexOf(DocumentSession* session) const;
+    DocumentSession* FindByWindow(HWND hwnd) const;
 
     DocumentSession* CreateInitialDocument();
     DocumentSession* NewDocument();
-
-    MonacOptionsData BuildOptions(bool useWrapOverride, monac_wrap_mode_t wrapMode, LineEnding eol,
-        bool lineNumbersOverride, bool showLineNumbers, bool indentOverride, bool showIndentGuides) const;
-    MonacOptionsData BuildOptions(const DocumentSession& session) const;
-    MonacOptionsData BuildOptions(const DocumentSession& session, monac_wrap_mode_t wrapMode, LineEnding eol,
-        bool showLineNumbers, bool showIndentGuides) const;
 
     void ApplySessionOptions(DocumentSession* session);
     void ApplyLanguage(DocumentSession* session);
@@ -119,6 +111,7 @@ public:
     void SetEncoding(DocumentSession* session, TextEncodingKind encoding);
     void SetLineEnding(DocumentSession* session, LineEnding eol);
     void NotifyViewChanged(DocumentSession* session);
+    void HandleEditorNotify(LPARAM lParam);
     void UpdateStatus();
     std::wstring BuildTitle(const DocumentSession& s) const;
 

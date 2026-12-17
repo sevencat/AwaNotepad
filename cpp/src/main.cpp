@@ -9,6 +9,8 @@
 #include "Util.h"
 
 CAppModule _Module;
+extern HANDLE g_hDefaultHeap;
+extern UINT g_uSystemDPI;
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 {
@@ -21,7 +23,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     ::InitCommonControlsEx(&icc);
 
     _Module.Init(nullptr, hInst);
-    monac_win32_register_class(hInst);
+    g_hDefaultHeap = ::GetProcessHeap();
+#if defined(_WIN32_WINNT_WIN10) && (_WIN32_WINNT >= _WIN32_WINNT_WIN10)
+    g_uSystemDPI = ::GetDpiForSystem();
+#else
+    Scintilla_LoadDpiForWindow();
+#endif
+    Scintilla_RegisterClasses(hInst);
 
     int argc = 0;
     LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
@@ -153,6 +161,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     loop.AddMessageFilter(&frame);
     int code = loop.Run();
     _Module.RemoveMessageLoop();
+    Scintilla_ReleaseResources();
     _Module.Term();
     if (SUCCEEDED(hrCom)) ::CoUninitialize();
     return code;

@@ -28,12 +28,28 @@ struct ThemePalette
 
 namespace theme
 {
+    // Colours used by the Scintilla editor surface (light/dark aware).
+    struct EditorColors
+    {
+        COLORREF bg;
+        COLORREF fg;
+        COLORREF currentLineBg;
+        COLORREF selectionBg;
+        COLORREF selectionFg;
+        COLORREF gutterBg;
+        COLORREF gutterFg;
+        COLORREF gutterActiveFg;
+        COLORREF indentGuide;
+        COLORREF foldLine;
+        COLORREF caret;
+        COLORREF scrollbarThumb;
+    };
+
     bool IsDark();
     void SetDark(bool dark);
     const ThemePalette& Palette();
     COLORREF Color(uint32_t argb);
-    monac_theme_t NativeTheme();
-    void ApplyTokenStyles(monac_editor_t* ed);
+    EditorColors EditorColorsForTheme();
     void ApplyWindowDark(HWND hwnd, bool dark);
     int Scale(int px, UINT dpi);
     UINT DpiOf(HWND hwnd);

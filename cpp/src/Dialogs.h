@@ -70,6 +70,39 @@ private:
     HBRUSH brushInput_ = nullptr;
 };
 
+class CFindDialog : public CDialogImpl<CFindDialog>
+{
+public:
+    enum { IDD = IDD_FIND };
+    enum class Action { FindNext, Replace, ReplaceAll };
+
+    bool withReplace = false;
+    std::wstring initialFind;
+    std::wstring initialReplace;
+    std::function<void(const std::wstring& find, const std::wstring& replace, bool matchCase, Action action)> onAction;
+
+    BEGIN_MSG_MAP(CFindDialog)
+        MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
+        MESSAGE_HANDLER(WM_DESTROY, OnDestroy)
+        MESSAGE_HANDLER(WM_COMMAND, OnCommand)
+        MESSAGE_HANDLER(WM_CTLCOLORDLG, OnCtlColor)
+        MESSAGE_HANDLER(WM_CTLCOLORSTATIC, OnCtlColor)
+        MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColor)
+        MESSAGE_HANDLER(WM_CTLCOLORBTN, OnCtlColor)
+    END_MSG_MAP()
+
+private:
+    LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnDestroy(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnCommand(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnCtlColor(UINT, WPARAM, LPARAM, BOOL&);
+    void Trigger(Action action);
+
+    HFONT font_ = nullptr;
+    HBRUSH brushBg_ = nullptr;
+    HBRUSH brushInput_ = nullptr;
+};
+
 class CSettingsDialog : public CDialogImpl<CSettingsDialog>
 {
 public:

@@ -79,95 +79,41 @@ namespace theme
         return g_dark ? DarkPalette() : LightPalette();
     }
 
-    monac_theme_t NativeTheme()
+    EditorColors EditorColorsForTheme()
     {
-        monac_theme_t t{};
-        t.struct_size = (uint32_t)sizeof(monac_theme_t);
+        EditorColors c{};
         if (g_dark)
         {
-            t.bg = 0xFF1E1E2E;
-            t.fg = 0xFFCDD6F4;
-            t.current_line_bg = 0xFF262637;
-            t.selection_bg = 0xFF3B4A6B;
-            t.gutter_bg = 0xFF181825;
-            t.gutter_fg = 0xFF6C7086;
-            t.gutter_active_fg = 0xFFCDD6F4;
-            t.indent_guide = 0xFF313244;
-            t.caret = 0xFFF5E0DC;
-            t.scrollbar_thumb = 0x806C7086;
-            t.badge_bg = 0xFF2C3E55;
-            t.badge_fg = 0xFFD8DEE9;
-            t.badge_border = 0xFF4C6A92;
+            c.bg = RGB(0x1e, 0x1e, 0x2e);
+            c.fg = RGB(0xcd, 0xd6, 0xf4);
+            c.currentLineBg = RGB(0x26, 0x26, 0x37);
+            c.selectionBg = RGB(0x3b, 0x4a, 0x6b);
+            c.selectionFg = RGB(0xcd, 0xd6, 0xf4);
+            c.gutterBg = RGB(0x18, 0x18, 0x25);
+            c.gutterFg = RGB(0x6c, 0x70, 0x86);
+            c.gutterActiveFg = RGB(0xcd, 0xd6, 0xf4);
+            c.indentGuide = RGB(0x60, 0x5f, 0x63);
+            c.foldLine = RGB(0x80, 0x80, 0x80);
+            c.caret = RGB(0xf5, 0xe0, 0xdc);
+            c.scrollbarThumb = RGB(0x6c, 0x70, 0x86);
         }
         else
         {
-            t.bg = 0xFFFFFFFF;
-            t.fg = 0xFF1F1F1F;
-            t.current_line_bg = 0xFFF3F7FD;
-            t.selection_bg = 0xFFADD6FF;
-            t.gutter_bg = 0xFFF3F3F3;
-            t.gutter_fg = 0xFF8C8C8C;
-            t.gutter_active_fg = 0xFF1F1F1F;
-            t.indent_guide = 0xFFE1E1E1;
-            t.caret = 0xFF1F1F1F;
-            t.scrollbar_thumb = 0xFFC2C2C2;
-            t.badge_bg = 0xFFE8EEF8;
-            t.badge_fg = 0xFF334155;
-            t.badge_border = 0xFFB7C7DE;
+            c.bg = RGB(0xff, 0xff, 0xff);
+            c.fg = RGB(0x1f, 0x1f, 0x1f);
+            c.currentLineBg = RGB(0xf3, 0xf7, 0xfd);
+            c.selectionBg = RGB(0xad, 0xd6, 0xff);
+            c.selectionFg = RGB(0x1f, 0x1f, 0x1f);
+            c.gutterBg = RGB(0xf3, 0xf3, 0xf3);
+            c.gutterFg = RGB(0x8c, 0x8c, 0x8c);
+            c.gutterActiveFg = RGB(0x1f, 0x1f, 0x1f);
+            // Dotted indent guides and box-tree fold markers, in the Notepad4 style.
+            c.indentGuide = RGB(0xff, 0x40, 0x00);
+            c.foldLine = RGB(0xff, 0x40, 0x00);
+            c.caret = RGB(0x1f, 0x1f, 0x1f);
+            c.scrollbarThumb = RGB(0xc2, 0xc2, 0xc2);
         }
-        return t;
-    }
-
-    static void SetStyle(monac_editor_t* ed, uint32_t styleId, uint32_t color, bool bold, bool italic)
-    {
-        monac_token_style_t s{};
-        s.fg_color = color;
-        s.bold = bold;
-        s.italic = italic;
-        monac_set_token_style(ed, styleId, s);
-    }
-
-    void ApplyTokenStyles(monac_editor_t* ed)
-    {
-        if (ed == nullptr) return;
-        if (g_dark)
-        {
-            SetStyle(ed, 0, 0xFFCDD6F4, false, false);
-            SetStyle(ed, 1, 0xFF89B4FA, false, false);
-            SetStyle(ed, 2, 0xFFA6E3A1, false, false);
-            SetStyle(ed, 3, 0xFFFAB387, false, false);
-            SetStyle(ed, 4, 0xFFCBA6F7, false, false);
-            SetStyle(ed, 5, 0xFFCBA6F7, false, false);
-            SetStyle(ed, 6, 0xFF9399B2, false, false);
-            SetStyle(ed, 7, 0xFF6C7086, false, true);
-            SetStyle(ed, 8, 0xFFF38BA8, false, false);
-            SetStyle(ed, 9, 0xFFCBA6F7, false, false);
-            SetStyle(ed, 10, 0xFFF9E2AF, false, false);
-            SetStyle(ed, 11, 0xFF89B4FA, false, false);
-            SetStyle(ed, 12, 0xFFCDD6F4, false, false);
-            SetStyle(ed, 13, 0xFF94E2D5, false, false);
-            SetStyle(ed, 14, 0xFF89DCEB, false, false);
-            SetStyle(ed, 15, 0xFFF5C2E7, false, false);
-        }
-        else
-        {
-            SetStyle(ed, 0, 0xFF1F1F1F, false, false);
-            SetStyle(ed, 1, 0xFF0451A5, false, false);
-            SetStyle(ed, 2, 0xFFA31515, false, false);
-            SetStyle(ed, 3, 0xFF098658, false, false);
-            SetStyle(ed, 4, 0xFF0000FF, false, false);
-            SetStyle(ed, 5, 0xFF0000FF, false, false);
-            SetStyle(ed, 6, 0xFF333333, false, false);
-            SetStyle(ed, 7, 0xFF008000, false, true);
-            SetStyle(ed, 8, 0xFFE51400, false, false);
-            SetStyle(ed, 9, 0xFF0000FF, false, false);
-            SetStyle(ed, 10, 0xFF267F99, false, false);
-            SetStyle(ed, 11, 0xFF795E26, false, false);
-            SetStyle(ed, 12, 0xFF001080, false, false);
-            SetStyle(ed, 13, 0xFF001080, false, false);
-            SetStyle(ed, 14, 0xFF333333, false, false);
-            SetStyle(ed, 15, 0xFF808080, false, false);
-        }
+        return c;
     }
 
     void ApplyWindowDark(HWND hwnd, bool dark)

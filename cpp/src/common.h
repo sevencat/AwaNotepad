@@ -25,11 +25,6 @@
 #define _WTL_NO_CSTRING
 #define _WTL_NO_WTYPES
 
-// Link the monac editor statically (no monac.dll needed at runtime).
-#ifndef MONAC_STATIC
-#define MONAC_STATIC
-#endif
-
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -65,10 +60,11 @@ extern CAppModule _Module;
 #include <atlmisc.h>
 #include <atlgdi.h>
 
-#include "monac/monac.h"
-#include "monac/monac_win32.h"
+// Scintilla editor engine (notepad4 bundle), wrapped with notepad4's SciCall.h style helpers.
+#include "Scintilla.h"
+#include "SciCall.h"
 
-#pragma comment(lib, "monac.lib")
+#pragma comment(lib, "scintilla.lib")
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
@@ -80,6 +76,5 @@ extern CAppModule _Module;
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "imm32.lib")
-#pragma comment(lib, "uiautomationcore.lib")
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")

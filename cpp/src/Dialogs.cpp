@@ -239,6 +239,88 @@ LRESULT CGoToLineDialog::OnCtlColor(UINT msg, WPARAM wParam, LPARAM lParam, BOOL
 }
 
 // ---------------------------------------------------------------------------
+// Find / Replace dialog
+// ---------------------------------------------------------------------------
+
+LRESULT CFindDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
+{
+    const ThemePalette& pal = theme::Palette();
+    brushBg_ = ::CreateSolidBrush(pal.dialogBg);
+    brushInput_ = ::CreateSolidBrush(pal.inputBg);
+    font_ = CreateDialogUiFont(m_hWnd);
+    ApplyFontToChildren(m_hWnd, font_);
+    ApplyDialogChrome(m_hWnd);
+    const bool zh = loc::IsZh();
+
+    ::SetWindowTextW(m_hWnd, (withReplace ? (zh ? L"替换" : L"Replace") : (zh ? L"查找" : L"Find")));
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_LABEL, zh ? L"查找内容：" : L"Find what:");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_REPLACE_LABEL, zh ? L"替换为：" : L"Replace with:");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_MATCH_CASE, zh ? L"区分大小写" : L"Match case");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_NEXT, zh ? L"查找下一个" : L"Find Next");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_REPLACE_BTN, zh ? L"替换" : L"Replace");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_REPLACE_ALL_BTN, zh ? L"全部替换" : L"Replace All");
+    ::SetDlgItemTextW(m_hWnd, IDCANCEL, zh ? L"关闭" : L"Close");
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_EDIT, initialFind.c_str());
+    ::SetDlgItemTextW(m_hWnd, IDC_FIND_REPLACE_EDIT, withReplace ? initialReplace.c_str() : L"");
+    if (!withReplace)
+    {
+        ::ShowWindow(::GetDlgItem(m_hWnd, IDC_FIND_REPLACE_LABEL), SW_HIDE);
+        ::ShowWindow(::GetDlgItem(m_hWnd, IDC_FIND_REPLACE_EDIT), SW_HIDE);
+        ::ShowWindow(::GetDlgItem(m_hWnd, IDC_FIND_REPLACE_BTN), SW_HIDE);
+        ::ShowWindow(::GetDlgItem(m_hWnd, IDC_FIND_REPLACE_ALL_BTN), SW_HIDE);
+    }
+    ::SendDlgItemMessageW(m_hWnd, IDC_FIND_EDIT, EM_SETSEL, 0, -1);
+    ::SetFocus(::GetDlgItem(m_hWnd, IDC_FIND_EDIT));
+    return FALSE;
+}
+
+LRESULT CFindDialog::OnDestroy(UINT, WPARAM, LPARAM, BOOL&)
+{
+    if (font_) { ::DeleteObject(font_); font_ = nullptr; }
+    if (brushBg_) { ::DeleteObject(brushBg_); brushBg_ = nullptr; }
+    if (brushInput_) { ::DeleteObject(brushInput_); brushInput_ = nullptr; }
+    return 0;
+}
+
+void CFindDialog::Trigger(Action action)
+{
+    std::wstring find = GetDlgText(m_hWnd, IDC_FIND_EDIT);
+    if (find.empty()) return;
+    std::wstring replace = GetDlgText(m_hWnd, IDC_FIND_REPLACE_EDIT);
+    bool matchCase = IsChecked(m_hWnd, IDC_FIND_MATCH_CASE);
+    if (onAction) onAction(find, replace, matchCase, action);
+}
+
+LRESULT CFindDialog::OnCommand(UINT, WPARAM wParam, LPARAM, BOOL&)
+{
+    int id = LOWORD(wParam);
+    if (id == IDC_FIND_NEXT) { Trigger(Action::FindNext); return 1; }
+    if (id == IDC_FIND_REPLACE_BTN) { Trigger(Action::Replace); return 1; }
+    if (id == IDC_FIND_REPLACE_ALL_BTN) { Trigger(Action::ReplaceAll); return 1; }
+    if (id == IDCANCEL) { EndDialog(IDCANCEL); return 1; }
+    return 0;
+}
+
+LRESULT CFindDialog::OnCtlColor(UINT msg, WPARAM wParam, LPARAM, BOOL&)
+{
+    HDC hdc = (HDC)wParam;
+    const ThemePalette& pal = theme::Palette();
+    if (msg == WM_CTLCOLORDLG || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLORBTN)
+    {
+        ::SetBkColor(hdc, pal.dialogBg);
+        ::SetTextColor(hdc, pal.fg);
+        return (LRESULT)brushBg_;
+    }
+    if (msg == WM_CTLCOLOREDIT)
+    {
+        ::SetBkColor(hdc, pal.inputBg);
+        ::SetTextColor(hdc, pal.fg);
+        return (LRESULT)brushInput_;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Settings dialog
 // ---------------------------------------------------------------------------
 

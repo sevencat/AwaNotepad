@@ -21,22 +21,28 @@ namespace textcmd
         UnixTimestamp,
     };
 
-    monac_pos_t PrimaryCaret(monac_editor_t* ed);
-    std::wstring GetText(monac_editor_t* ed);
-    std::wstring GetLine(monac_editor_t* ed, uint32_t line);
+    struct CaretPos
+    {
+        int line = 0;
+        int col = 0;
+    };
 
-    void DuplicateLine(monac_editor_t* ed);
-    void DeleteLine(monac_editor_t* ed);
-    void MoveLine(monac_editor_t* ed, int delta);
-    void TrimTrailingBlanks(monac_editor_t* ed);
-    void RemoveBlankLines(monac_editor_t* ed);
-    void MergeBlankLines(monac_editor_t* ed);
-    void SortLines(monac_editor_t* ed, bool descending, bool ignoreCase);
-    void JoinLines(monac_editor_t* ed);
-    void TransposeLines(monac_editor_t* ed);
-    void ConvertCase(monac_editor_t* ed, CaseStyle style);
-    void InsertAtCaret(monac_editor_t* ed, const std::wstring& textLf);
-    void InsertDateTime(monac_editor_t* ed, DateTimeKind kind);
-    void GoToLine(monac_editor_t* ed, int line1Based, int col1Based);
-    void SelectAll(monac_editor_t* ed);
+    CaretPos PrimaryCaret(HWND sci);
+    std::wstring GetText(HWND sci);
+    std::wstring GetLine(HWND sci, uint32_t line);
+
+    void DuplicateLine(HWND sci);
+    void DeleteLine(HWND sci);
+    void MoveLine(HWND sci, int delta);
+    void TrimTrailingBlanks(HWND sci);
+    void RemoveBlankLines(HWND sci);
+    void MergeBlankLines(HWND sci);
+    void SortLines(HWND sci, bool descending, bool ignoreCase);
+    void JoinLines(HWND sci);
+    void TransposeLines(HWND sci);
+    void ConvertCase(HWND sci, CaseStyle style);
+    void InsertAtCaret(HWND sci, const std::wstring& textLf);
+    void InsertDateTime(HWND sci, DateTimeKind kind);
+    void GoToLine(HWND sci, int line1Based, int col1Based);
+    void SelectAll(HWND sci);
 }

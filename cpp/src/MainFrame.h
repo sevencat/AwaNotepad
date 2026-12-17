@@ -25,6 +25,7 @@ public:
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
         MESSAGE_HANDLER(WM_PAINT, OnPaint)
         MESSAGE_HANDLER(WM_COMMAND, OnCommand)
+        MESSAGE_HANDLER(WM_NOTIFY, OnNotify)
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
         MESSAGE_HANDLER(WM_GETMINMAXINFO, OnGetMinMaxInfo)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpiChanged)
@@ -41,6 +42,7 @@ private:
     LRESULT OnEraseBkgnd(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnPaint(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnCommand(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNotify(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSetFocus(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnGetMinMaxInfo(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDpiChanged(UINT, WPARAM, LPARAM, BOOL&);
@@ -86,7 +88,8 @@ private:
     void ShowSettingsDialog();
     void ShowAboutDialog();
     void ShowGoToLineDialog();
-    void EditCommand(const std::function<void(monac_editor_t*)>& fn);
+    void ShowFindDialog(bool replace);
+    void EditCommand(const std::function<void(HWND)>& fn);
     void SendEditorMessage(UINT msg);
     void ShowError(const std::wstring& message);
     void ShowInfo(const std::wstring& message);

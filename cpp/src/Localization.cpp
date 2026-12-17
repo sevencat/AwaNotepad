@@ -144,9 +144,9 @@ namespace loc
 
             { L"about.title", L"关于 NotepadCpp" },
             { L"about.version", L"NotepadCpp 1.0" },
-            { L"about.description", L"一款面向 Windows 的轻量级多标签文本与代码编辑器，基于 WTL 界面与 monac 编辑器引擎构建。" },
+            { L"about.description", L"一款面向 Windows 的轻量级多标签文本与代码编辑器，基于 WTL 界面与 Notepad4 的 Scintilla 编辑器引擎构建。" },
             { L"about.modeledAfter", L"界面与功能设置参照 Notepad4 (Notepad2++)。" },
-            { L"about.engine", L"编辑器引擎：monac（C17 / Direct2D / DirectWrite）" },
+            { L"about.engine", L"编辑器引擎：Scintilla（Notepad4 定制版，Direct2D / DirectWrite 渲染）" },
             { L"about.settings", L"配置文件：{0}" },
 
             { L"settings.title", L"设置" },
@@ -328,9 +328,9 @@ namespace loc
 
             { L"about.title", L"About NotepadCpp" },
             { L"about.version", L"NotepadCpp 1.0" },
-            { L"about.description", L"A lightweight multi-tab text and code editor for Windows, built with WTL and the monac editor engine." },
+            { L"about.description", L"A lightweight multi-tab text and code editor for Windows, built with WTL and the Scintilla editor engine from Notepad4." },
             { L"about.modeledAfter", L"Interface and feature set modeled after Notepad4 (Notepad2++)." },
-            { L"about.engine", L"Editor engine: monac (C17 / Direct2D / DirectWrite)" },
+            { L"about.engine", L"Editor engine: Scintilla (Notepad4 fork, Direct2D / DirectWrite rendering)" },
             { L"about.settings", L"Settings: {0}" },
 
             { L"settings.title", L"Settings" },

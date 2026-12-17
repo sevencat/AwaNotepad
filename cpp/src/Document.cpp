@@ -1,47 +1,41 @@
 #include "common.h"
 #include "Document.h"
 #include "App.h"
-#include "CodeLexer.h"
 #include "Localization.h"
 #include "Preferences.h"
+#include "SciLexers.h"
 #include "TextCommands.h"
 #include "TextEncoding.h"
 #include "Theme.h"
 #include "Util.h"
 
-static monac_options_t MakeNativeOptions(const MonacOptionsData& o, monac_theme_t& themeCopy)
+static void InitScintillaDefaults(HWND hwnd)
 {
-    monac_options_t n{};
-    n.struct_size = (uint32_t)sizeof(monac_options_t);
-    n.font_family = o.fontFamily.empty() ? nullptr : o.fontFamily.c_str();
-    n.font_size = o.fontSize;
-    n.tab_size = o.tabSize;
-    n.insert_spaces = o.insertSpaces;
-    n.wrap_mode = o.wrapMode;
-    n.eol_mode = o.eolMode;
-    n.show_line_numbers = o.showLineNumbers;
-    n.show_indent_guides = o.showIndentGuides;
-    themeCopy = theme::NativeTheme();
-    n.theme = o.hasTheme ? &themeCopy : nullptr;
-    return n;
+    InitScintillaHandle(hwnd);
+    SciCall_SetCodePage(SC_CP_UTF8);
+    SciCall_SetTechnology(SC_TECHNOLOGY_DIRECTWRITE);
+    SciCall_SetFontQuality(SC_EFF_QUALITY_LCD_OPTIMIZED);
+    SciCall_SetModEventMask(SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT);
+    SciCall_SetCommandEvents(false);
+    SciCall_UsePopUp(SC_POPUP_NEVER);
+    SciCall_SetScrollWidthTracking(true);
+    SciCall_SetEndAtLastLine(1);
+    SciCall_SetPasteConvertEndings(true);
+    SciCall_SetMultipleSelection(false);
 }
 
-static void __cdecl OnMonacTextChanged(void* userdata, monac_editor_t*, uint64_t)
+static int LineNumberDigits(int lineCount)
 {
-    auto* s = static_cast<DocumentSession*>(userdata);
-    if (s) s->HandleTextChanged();
-}
-
-static void __cdecl OnMonacCursorChanged(void* userdata, monac_editor_t*, monac_pos_t pos)
-{
-    auto* s = static_cast<DocumentSession*>(userdata);
-    if (s) s->HandleCursorChanged(pos);
+    if (lineCount < 1) lineCount = 1;
+    int digits = 1;
+    for (int n = lineCount; n >= 10; n /= 10) ++digits;
+    return std::max(digits, 3);
 }
 
 DocumentSession::DocumentSession(int idValue, int untitled)
     : id(idValue), untitledNumber(untitled)
 {
-    wrapMode = App().prefs.wordWrap ? MONAC_WRAP_WORD : MONAC_WRAP_OFF;
+    wrapMode = App().prefs.wordWrap ? WrapMode::Word : WrapMode::Off;
     showLineNumbers = App().prefs.showLineNumbers;
     showIndentGuides = App().prefs.showIndentGuides;
     language = langmap::PlainText();
@@ -52,14 +46,26 @@ DocumentSession::~DocumentSession()
     DestroyEditor();
 }
 
+void DocumentSession::BindSci() const
+{
+    if (sci != nullptr)
+    {
+        g_hScintilla = sci;
+    }
+    else if (hwnd != nullptr)
+    {
+        InitScintillaHandle(hwnd);
+    }
+}
+
 void DocumentSession::DestroyEditor()
 {
-    if (editor != nullptr)
+    if (hwnd != nullptr)
     {
-        monac_destroy(editor);
-        editor = nullptr;
+        ::DestroyWindow(hwnd);
         hwnd = nullptr;
     }
+    sci = nullptr;
 }
 
 std::wstring DocumentSession::DisplayName() const
@@ -73,14 +79,21 @@ std::wstring DocumentSession::DisplayName() const
 
 int DocumentSession::LineCount() const
 {
-    if (editor == nullptr) return 0;
-    return (int)monac_get_line_count(editor);
+    if (hwnd == nullptr) return 0;
+    BindSci();
+    return (int)SciCall_GetLineCount();
 }
 
 std::wstring DocumentSession::GetTextLf() const
 {
-    if (editor == nullptr) return L"";
-    return textfile::NormalizeToLf(textcmd::GetText(editor));
+    if (hwnd == nullptr) return L"";
+    BindSci();
+    Sci_Position len = SciCall_GetLength();
+    if (len <= 0) return L"";
+    std::string buf((size_t)len + 1, '\0');
+    SciCall_GetText(len + 1, buf.data());
+    buf.resize((size_t)len);
+    return textfile::NormalizeToLf(util::Utf8ToWide(buf));
 }
 
 void DocumentSession::LoadText(const std::wstring& textLf, TextEncodingKind enc, LineEnding eol, const LanguageInfo& lang)
@@ -88,12 +101,20 @@ void DocumentSession::LoadText(const std::wstring& textLf, TextEncodingKind enc,
     encoding = enc;
     lineEnding = eol;
     language = lang;
-    if (editor != nullptr)
+    if (hwnd != nullptr)
     {
+        BindSci();
         loading = true;
         std::wstring normalized = textfile::NormalizeToLf(textLf);
-        monac_set_text(editor, normalized.c_str(), normalized.size());
+        std::string utf8 = util::WideToUtf8(normalized);
+        SciCall(SCI_SETTEXT, 0, AsInteger<LPARAM>(utf8.c_str()));
+        SciCall_SetSavePoint();
+        SciCall_EmptyUndoBuffer();
+        SciCall_SetSel(0, 0);
+        SciCall_SetFirstVisibleLine(0);
         loading = false;
+        marginDigits = LineNumberDigits((int)SciCall_GetLineCount());
+        scilexer::UpdateLineNumberMargin(hwnd, showLineNumbers);
     }
     cursorLine = 0;
     cursorColumn = 0;
@@ -107,6 +128,11 @@ void DocumentSession::MarkSaved(const std::wstring& path, TextEncodingKind enc, 
     lineEnding = eol;
     language = lang;
     isModified = false;
+    if (hwnd != nullptr)
+    {
+        BindSci();
+        SciCall_SetSavePoint();
+    }
 }
 
 void DocumentSession::SetFilePath(const std::wstring& path)
@@ -138,10 +164,8 @@ void DocumentSession::HandleTextChanged()
     }
 }
 
-void DocumentSession::HandleCursorChanged(monac_pos_t pos)
+void DocumentSession::HandleCursorChanged(int line, int col)
 {
-    int line = (int)pos.line;
-    int col = (int)pos.col;
     if (cursorLine == line && cursorColumn == col) return;
     cursorLine = line;
     cursorColumn = col;
@@ -192,32 +216,13 @@ int DocumentManager::IndexOf(DocumentSession* session) const
     return -1;
 }
 
-MonacOptionsData DocumentManager::BuildOptions(bool useWrapOverride, monac_wrap_mode_t wrapMode, LineEnding eol,
-    bool lineNumbersOverride, bool showLineNumbers, bool indentOverride, bool showIndentGuides) const
+DocumentSession* DocumentManager::FindByWindow(HWND hwnd) const
 {
-    const EditorPreferences& prefs = App().prefs;
-    MonacOptionsData o;
-    o.fontFamily = prefs.fontFamily;
-    o.fontSize = prefs.fontSize;
-    o.tabSize = (uint32_t)std::clamp(prefs.tabSize, 1, 16);
-    o.insertSpaces = prefs.insertSpaces;
-    o.wrapMode = useWrapOverride ? wrapMode : (prefs.wordWrap ? MONAC_WRAP_WORD : MONAC_WRAP_OFF);
-    o.eolMode = (eol == LineEnding::CrLf) ? MONAC_EOL_CRLF : MONAC_EOL_LF;
-    o.showLineNumbers = lineNumbersOverride ? showLineNumbers : prefs.showLineNumbers;
-    o.showIndentGuides = indentOverride ? showIndentGuides : prefs.showIndentGuides;
-    o.hasTheme = true;
-    return o;
-}
-
-MonacOptionsData DocumentManager::BuildOptions(const DocumentSession& session) const
-{
-    return BuildOptions(true, session.wrapMode, session.lineEnding, true, session.showLineNumbers, true, session.showIndentGuides);
-}
-
-MonacOptionsData DocumentManager::BuildOptions(const DocumentSession&, monac_wrap_mode_t wrapMode, LineEnding eol,
-    bool showLineNumbers, bool showIndentGuides) const
-{
-    return BuildOptions(true, wrapMode, eol, true, showLineNumbers, true, showIndentGuides);
+    for (const auto& s : sessions_)
+    {
+        if (s->hwnd == hwnd) return s.get();
+    }
+    return nullptr;
 }
 
 DocumentSession* DocumentManager::CreateInitialDocument()
@@ -251,32 +256,22 @@ std::unique_ptr<DocumentSession> DocumentManager::CreateNewSession(const std::ws
     session->language = language;
     if (path != nullptr) session->filePath = *path;
 
-    MonacOptionsData opts = BuildOptions(true, App().prefs.wordWrap ? MONAC_WRAP_WORD : MONAC_WRAP_OFF, lineEnding,
-        true, App().prefs.showLineNumbers, true, App().prefs.showIndentGuides);
-    monac_theme_t themeCopy{};
-    monac_options_t native = MakeNativeOptions(opts, themeCopy);
-    monac_editor_t* ed = monac_create(&native);
-    session->editor = ed;
-    if (ed != nullptr)
+    if (hostHwnd_ != nullptr)
     {
-        monac_callbacks_t cb{};
-        cb.struct_size = (uint32_t)sizeof(monac_callbacks_t);
-        cb.on_text_changed = &OnMonacTextChanged;
-        cb.on_cursor_changed = &OnMonacCursorChanged;
-        monac_set_callbacks(ed, &cb, session.get());
-        if (hostHwnd_ != nullptr)
+        HWND hwnd = ::CreateWindowExW(0, L"Scintilla", nullptr,
+            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 16, 16,
+            hostHwnd_, (HMENU)(INT_PTR)session->id, _Module.GetModuleInstance(), nullptr);
+        session->hwnd = hwnd;
+        if (hwnd != nullptr)
         {
-            HWND hwnd = monac_attach_hwnd(ed, hostHwnd_, 0, 0, 16, 16);
-            session->hwnd = hwnd;
-            if (hwnd != nullptr) ::ShowWindow(hwnd, SW_HIDE);
+            InitScintillaDefaults(hwnd);
+            session->sci = g_hScintilla;
         }
-        theme::ApplyTokenStyles(ed);
     }
 
     ApplySessionOptions(session.get());
     session->LoadText(textLf, encoding, lineEnding, language);
     ApplyLanguage(session.get());
-    theme::ApplyTokenStyles(session->editor);
     return session;
 }
 
@@ -286,6 +281,7 @@ void DocumentManager::AddSession(std::unique_ptr<DocumentSession> session, bool 
     if (activate)
     {
         activeIndex_ = (int)sessions_.size() - 1;
+        if (DocumentSession* s = Active()) s->BindSci();
     }
     UpdateStatus();
     BumpAndNotify();
@@ -293,37 +289,24 @@ void DocumentManager::AddSession(std::unique_ptr<DocumentSession> session, bool 
 
 void DocumentManager::ApplySessionOptions(DocumentSession* session)
 {
-    if (session == nullptr || session->editor == nullptr) return;
-    MonacOptionsData opts = BuildOptions(*session);
-    monac_theme_t themeCopy{};
-    monac_options_t native = MakeNativeOptions(opts, themeCopy);
-    monac_set_options(session->editor, &native);
-    theme::ApplyTokenStyles(session->editor);
+    if (session == nullptr || session->hwnd == nullptr) return;
+    session->BindSci();
+    const EditorPreferences& prefs = App().prefs;
+    SciCall_SetTabWidth(std::max(1, prefs.tabSize));
+    SciCall_SetUseTabs(!prefs.insertSpaces);
+    // The editor buffer always uses LF internally; the document line ending is
+    // converted on load/save (textfile::LoadFile / SaveFile).
+    SciCall_SetWrapMode(session->wrapMode == WrapMode::Word ? SC_WRAP_WORD : SC_WRAP_NONE);
+    SciCall_SetEOLMode(SC_EOL_LF);
+    SciCall_SetReadOnly(session->isReadOnly);
+    scilexer::Apply(session->hwnd, session->language.id, session->showLineNumbers, session->showIndentGuides);
+    session->marginDigits = LineNumberDigits((int)SciCall_GetLineCount());
 }
 
 void DocumentManager::ApplyLanguage(DocumentSession* session)
 {
-    if (session == nullptr || session->editor == nullptr) return;
-    if (session->language.id.empty())
-    {
-        monac_set_language(session->editor, nullptr);
-        return;
-    }
-    if (session->language.builtIn)
-    {
-        monac_set_language(session->editor, session->language.id.c_str());
-        return;
-    }
-    monac_lexer_vtable_t vtable{};
-    void* userdata = nullptr;
-    if (codelexer::TryGetLexer(session->language.id, vtable, userdata))
-    {
-        monac_set_custom_lexer(session->editor, &vtable, userdata);
-    }
-    else
-    {
-        monac_set_language(session->editor, nullptr);
-    }
+    if (session == nullptr || session->hwnd == nullptr) return;
+    ApplySessionOptions(session);
 }
 
 void DocumentManager::ApplyOptionsToAll()
@@ -336,7 +319,7 @@ void DocumentManager::ApplySettingsChanged()
     const EditorPreferences& prefs = App().prefs;
     for (auto& s : sessions_)
     {
-        s->wrapMode = prefs.wordWrap ? MONAC_WRAP_WORD : MONAC_WRAP_OFF;
+        s->wrapMode = prefs.wordWrap ? WrapMode::Word : WrapMode::Off;
         s->showLineNumbers = prefs.showLineNumbers;
         s->showIndentGuides = prefs.showIndentGuides;
         ApplySessionOptions(s.get());
@@ -358,6 +341,7 @@ void DocumentManager::Activate(DocumentSession* session)
     int index = IndexOf(session);
     if (index < 0 || index == activeIndex_) return;
     activeIndex_ = index;
+    if (session) session->BindSci();
     UpdateStatus();
     BumpAndNotify();
 }
@@ -366,6 +350,7 @@ void DocumentManager::ActivateIndex(int index)
 {
     if (index < 0 || index >= (int)sessions_.size() || index == activeIndex_) return;
     activeIndex_ = index;
+    if (DocumentSession* s = Active()) s->BindSci();
     UpdateStatus();
     BumpAndNotify();
 }
@@ -465,6 +450,7 @@ void DocumentManager::CloseSession(DocumentSession* session)
         auto replacement = CreateNewSession(nullptr, L"", TextEncodingKind::Utf8, LineEnding::CrLf, langmap::PlainText());
         sessions_.push_back(std::move(replacement));
         activeIndex_ = 0;
+        if (DocumentSession* s = Active()) s->BindSci();
         keep.reset();
         UpdateStatus();
         BumpAndNotify();
@@ -479,6 +465,7 @@ void DocumentManager::CloseSession(DocumentSession* session)
         --activeIndex_;
     }
     keep.reset();
+    if (DocumentSession* s = Active()) s->BindSci();
     UpdateStatus();
     BumpAndNotify();
 }
@@ -511,12 +498,50 @@ void DocumentManager::BumpAndNotify()
     if (OnChanged) OnChanged();
 }
 
-// Called by DocumentSession when cursor moved.
 void DocumentManager::NotifyCursorChanged(DocumentSession* session)
 {
     if (session != Active()) return;
     UpdateStatus();
     if (OnCursorMoved) OnCursorMoved();
+}
+
+void DocumentManager::HandleEditorNotify(LPARAM lParam)
+{
+    if (lParam == 0) return;
+    auto* scn = (SCNotification*)lParam;
+    DocumentSession* s = FindByWindow((HWND)scn->nmhdr.hwndFrom);
+    if (s == nullptr) return;
+    switch (scn->nmhdr.code)
+    {
+    case SCN_UPDATEUI:
+        if (s->hwnd != nullptr && (scn->updated & SC_UPDATE_SELECTION) != 0)
+        {
+            s->BindSci();
+            Sci_Position pos = SciCall_GetCurrentPos();
+            int line = (int)SciCall_LineFromPosition(pos);
+            int col = (int)SciCall_GetColumn(pos);
+            int digits = LineNumberDigits((int)SciCall_GetLineCount());
+            if (s->showLineNumbers && digits != s->marginDigits)
+            {
+                s->marginDigits = digits;
+                scilexer::UpdateLineNumberMargin(s->hwnd, true);
+            }
+            s->HandleCursorChanged(line, col);
+        }
+        break;
+    case SCN_SAVEPOINTLEFT:
+        if (!s->loading) s->HandleTextChanged();
+        break;
+    case SCN_SAVEPOINTREACHED:
+        if (!s->loading && s->isModified)
+        {
+            s->isModified = false;
+            NotifyViewChanged(s);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 std::wstring DocumentManager::BuildTitle(const DocumentSession& s) const
@@ -543,7 +568,7 @@ void DocumentManager::UpdateStatus()
     Status.encoding = textfile::EncodingLabel(s->encoding);
     Status.eol = textfile::EolLabel(s->lineEnding);
     Status.language = loc::LanguageDisplayName(s->language);
-    std::wstring wrap = (s->wrapMode == MONAC_WRAP_WORD) ? loc::T(L"status.wrap") : loc::T(L"status.noWrap");
+    std::wstring wrap = (s->wrapMode == WrapMode::Word) ? loc::T(L"status.wrap") : loc::T(L"status.noWrap");
     Status.mode = s->isReadOnly ? loc::Format(L"status.mode", { loc::T(L"status.readOnly"), wrap }) : wrap;
     Status.docInfo = s->isLargeFile ? loc::T(L"status.largeFile") : L"";
     Status.title = BuildTitle(*s);

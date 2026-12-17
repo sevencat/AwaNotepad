@@ -429,3 +429,4 @@ FodyWeavers.xsd
 /.bdsharp
 /.codebuddy
 /cpp/build
+/scintilla
