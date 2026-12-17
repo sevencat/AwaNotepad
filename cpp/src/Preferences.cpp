@@ -91,6 +91,7 @@ void EditorPreferences::Apply(const std::wstring& key, const std::wstring& value
     else if (k == L"showindentguides") showIndentGuides = ParseBoolValue(value, showIndentGuides);
     else if (k == L"showtoolbar") showToolbar = ParseBoolValue(value, showToolbar);
     else if (k == L"showsidebar") showSidebar = ParseBoolValue(value, showSidebar);
+    else if (k == L"singleinstance") singleInstance = ParseBoolValue(value, singleInstance);
     else if (k == L"sidebarroot") sidebarRoot = value;
     else if (k == L"recent")
     {
@@ -146,6 +147,7 @@ void EditorPreferences::Save() const
     text += L"ShowIndentGuides=" + std::wstring(showIndentGuides ? L"1" : L"0") + L"\r\n";
     text += L"ShowToolbar=" + std::wstring(showToolbar ? L"1" : L"0") + L"\r\n";
     text += L"ShowSidebar=" + std::wstring(showSidebar ? L"1" : L"0") + L"\r\n";
+    text += L"SingleInstance=" + std::wstring(singleInstance ? L"1" : L"0") + L"\r\n";
     text += L"SidebarRoot=" + sidebarRoot + L"\r\n";
     text += L"Recent=" + util::Join(recentFiles, L"|") + L"\r\n";
 

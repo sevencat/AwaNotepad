@@ -5,6 +5,7 @@
 #include "Preferences.h"
 #include "Resource.h"
 #include "ShellIntegration.h"
+#include "SingleInstance.h"
 #include "Theme.h"
 #include "Util.h"
 
@@ -40,6 +41,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     bool shellUninstall = false;
     bool explicitTheme = false;
     bool argDark = false;
+    bool forceNewInstance = false;
     bool hasDocumentArg = false;
     if (argv != nullptr)
     {
@@ -71,6 +73,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
             else if (util::IEquals(arg, L"--uninstall-shell"))
             {
                 shellUninstall = true;
+            }
+            else if (util::IEquals(arg, L"--new-instance"))
+            {
+                forceNewInstance = true;
             }
             else if (arg[0] != L'-' && util::DirectoryExists(arg))
             {
@@ -116,6 +122,26 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     }
 
     app.prefs = EditorPreferences::Load();
+
+    // Single-instance handling: the first instance becomes the primary target;
+    // later launches that open files forward their paths to it when enabled.
+    const bool primaryInstance = singleinstance::AcquirePrimaryRole();
+    const bool hasOpenRequest = !app.startupFolders.empty() || !app.startupFiles.empty();
+    if (!primaryInstance && hasOpenRequest && app.prefs.singleInstance && !forceNewInstance)
+    {
+        std::vector<std::wstring> paths;
+        paths.reserve(app.startupFolders.size() + app.startupFiles.size());
+        paths.insert(paths.end(), app.startupFolders.begin(), app.startupFolders.end());
+        paths.insert(paths.end(), app.startupFiles.begin(), app.startupFiles.end());
+        if (singleinstance::ForwardToExisting(paths))
+        {
+            Scintilla_ReleaseResources();
+            _Module.Term();
+            if (SUCCEEDED(hrCom)) ::CoUninitialize();
+            return 0;
+        }
+    }
+
     loc::SetLanguage(app.prefs.language);
     app.darkTheme = explicitTheme ? argDark : app.prefs.darkTheme;
     theme::SetDark(app.darkTheme);
@@ -148,10 +174,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     CMainFrame frame;
     if (!frame.Create(nullptr, &rc, L"NotepadCpp", style, 0))
     {
+        if (primaryInstance) singleinstance::UnpublishPrimaryWindow();
         _Module.Term();
         if (SUCCEEDED(hrCom)) ::CoUninitialize();
         return 1;
     }
+    if (primaryInstance) singleinstance::PublishPrimaryWindow(frame.m_hWnd);
     frame.CenterWindow();
     frame.ShowWindow(SW_SHOW);
     frame.UpdateWindow();
@@ -161,6 +189,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     loop.AddMessageFilter(&frame);
     int code = loop.Run();
     _Module.RemoveMessageLoop();
+    if (primaryInstance) singleinstance::UnpublishPrimaryWindow();
     Scintilla_ReleaseResources();
     _Module.Term();
     if (SUCCEEDED(hrCom)) ::CoUninitialize();

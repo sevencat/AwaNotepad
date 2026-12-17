@@ -28,6 +28,7 @@
 #define IDC_CHK_FILE_MENU 1118
 #define IDC_CHK_FOLDER_MENU 1119
 #define IDC_SETTINGS_ERROR 1120
+#define IDC_CHK_SINGLE_INSTANCE 1121
 
 /* About dialog controls */
 #define IDC_ABOUT_ICON 1201

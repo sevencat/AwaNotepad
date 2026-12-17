@@ -5,6 +5,7 @@
 #include "Localization.h"
 #include "Resource.h"
 #include "ShellIntegration.h"
+#include "SingleInstance.h"
 #include "TextCommands.h"
 #include "TextEncoding.h"
 #include "Theme.h"
@@ -1025,6 +1026,38 @@ LRESULT CMainFrame::OnNotify(UINT, WPARAM, LPARAM lParam, BOOL&)
     return 0;
 }
 
+LRESULT CMainFrame::OnCopyData(UINT, WPARAM, LPARAM lParam, BOOL&)
+{
+    auto* cds = (COPYDATASTRUCT*)lParam;
+    if (cds == nullptr || cds->dwData != singleinstance::kCopyDataOpenFiles ||
+        cds->lpData == nullptr || cds->cbData < sizeof(wchar_t))
+    {
+        return FALSE;
+    }
+    size_t chars = cds->cbData / sizeof(wchar_t);
+    std::wstring payload((const wchar_t*)cds->lpData, chars);
+    while (!payload.empty() && payload.back() == L'\0') payload.pop_back();
+    std::vector<std::wstring> files;
+    for (const auto& part : util::Split(payload, L'\n', true))
+    {
+        std::wstring path = util::Trim(part);
+        if (path.empty()) continue;
+        if (util::DirectoryExists(path))
+        {
+            SetSidebarRoot(path, true);
+        }
+        else
+        {
+            files.push_back(path);
+        }
+    }
+    if (!files.empty()) OpenFiles(files);
+    if (::IsIconic(m_hWnd)) ::ShowWindow(m_hWnd, SW_RESTORE);
+    else ::ShowWindow(m_hWnd, SW_SHOW);
+    ::SetForegroundWindow(m_hWnd);
+    return TRUE;
+}
+
 static bool SciSelectionMatches(HWND sci, const std::wstring& findText, bool matchCase)
 {
     InitScintillaHandle(sci);
@@ -1192,6 +1225,7 @@ void CMainFrame::ApplySettings(const SettingsResult& result)
     prefs.showIndentGuides = result.showIndentGuides;
     prefs.showToolbar = result.showToolbar;
     prefs.darkTheme = result.darkTheme;
+    prefs.singleInstance = result.singleInstance;
     prefs.language = loc::NormalizeCode(result.language);
 
     App().toolbarVisible = result.showToolbar;

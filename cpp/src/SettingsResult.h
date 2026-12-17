@@ -15,6 +15,7 @@ struct SettingsResult
     bool showIndentGuides = true;
     bool showToolbar = true;
     bool darkTheme = false;
+    bool singleInstance = true;
     bool fileContextMenu = false;
     bool folderContextMenu = false;
 };

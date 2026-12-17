@@ -17,6 +17,7 @@ struct EditorPreferences
     bool showIndentGuides = true;
     bool showToolbar = true;
     bool showSidebar = true;
+    bool singleInstance = true;
     std::wstring sidebarRoot;
     std::vector<std::wstring> recentFiles;
 

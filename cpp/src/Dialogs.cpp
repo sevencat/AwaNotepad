@@ -392,6 +392,7 @@ void CSettingsDialog::UpdateTexts()
     ::SetDlgItemTextW(m_hWnd, IDC_CHK_INDENT_GUIDES, loc::T(L"settings.indentGuides").c_str());
     ::SetDlgItemTextW(m_hWnd, IDC_CHK_TOOLBAR, loc::T(L"settings.showToolbar").c_str());
     ::SetDlgItemTextW(m_hWnd, IDC_CHK_DARK_THEME, loc::T(L"settings.darkTheme").c_str());
+    ::SetDlgItemTextW(m_hWnd, IDC_CHK_SINGLE_INSTANCE, loc::T(L"settings.singleInstance").c_str());
     ::SetDlgItemTextW(m_hWnd, IDC_SHELL_SECTION, loc::T(L"settings.shellSection").c_str());
     ::SetDlgItemTextW(m_hWnd, IDC_CHK_FILE_MENU, loc::T(L"settings.fileContextMenu").c_str());
     ::SetDlgItemTextW(m_hWnd, IDC_CHK_FOLDER_MENU, loc::T(L"settings.folderContextMenu").c_str());
@@ -431,6 +432,7 @@ LRESULT CSettingsDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
     SetChecked(m_hWnd, IDC_CHK_INDENT_GUIDES, App().prefs.showIndentGuides);
     SetChecked(m_hWnd, IDC_CHK_TOOLBAR, App().prefs.showToolbar);
     SetChecked(m_hWnd, IDC_CHK_DARK_THEME, App().prefs.darkTheme);
+    SetChecked(m_hWnd, IDC_CHK_SINGLE_INSTANCE, App().prefs.singleInstance);
     SetChecked(m_hWnd, IDC_CHK_FILE_MENU, shell::IsFileMenuInstalled());
     SetChecked(m_hWnd, IDC_CHK_FOLDER_MENU, shell::IsFolderMenuInstalled());
 
@@ -512,6 +514,7 @@ void CSettingsDialog::OnApplyClicked()
     r.showIndentGuides = IsChecked(m_hWnd, IDC_CHK_INDENT_GUIDES);
     r.showToolbar = IsChecked(m_hWnd, IDC_CHK_TOOLBAR);
     r.darkTheme = IsChecked(m_hWnd, IDC_CHK_DARK_THEME);
+    r.singleInstance = IsChecked(m_hWnd, IDC_CHK_SINGLE_INSTANCE);
     r.fileContextMenu = fileMenu;
     r.folderContextMenu = folderMenu;
     if (onApply) onApply(r);
