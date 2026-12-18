@@ -1,5 +1,4 @@
 <Solution>
-  <Project Path="src/Monac.Interop/Monac.Interop.csproj" />
   <Project Path="src/AwaNotepad/AwaNotepad.csproj" />
   <Project Path="tests/AwaNotepad.Tests/AwaNotepad.Tests.csproj" />
 </Solution>

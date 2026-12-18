@@ -59,6 +59,12 @@ public static partial class Program
 
         AppServices.Initialize(args);
 
+        // Register Arc styles/controls and syntax themes before the host starts so the code editor
+        // has its language grammars and token colours ready on first paint.
+        AwA.Arc.ArcControls.Register();
+        AwA.Arc.ArcEditorControls.Register();
+        AwA.Arc.ArcTheme.Register();
+
         return AwAppBuilder.Create()
             .UsePlatformDetect()
             .UseGpuRenderer(!AppServices.StartSoftware)
@@ -77,6 +83,11 @@ public static partial class Program
 /// </summary>
 public sealed class AwaNotepadApplication : Application
 {
+    public override void Initialize()
+    {
+        base.Initialize();
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
         if (Lifetime is DesktopApplicationLifetime desktop)

@@ -14,10 +14,6 @@
             <div class="tb-btn" @onclick="() => UndoClick()"><text class="tb-icon">@Icon("undo")</text></div>
             <div class="tb-btn" @onclick="() => RedoClick()"><text class="tb-icon">@Icon("redo")</text></div>
             <div class="tb-sep"></div>
-            <div class="tb-btn" @onclick="() => CutClick()"><text class="tb-icon">@Icon("cut")</text></div>
-            <div class="tb-btn" @onclick="() => CopyClick()"><text class="tb-icon">@Icon("copy")</text></div>
-            <div class="tb-btn" @onclick="() => PasteClick()"><text class="tb-icon">@Icon("paste")</text></div>
-            <div class="tb-sep"></div>
             <div class="tb-btn" @onclick="() => FindClick(false)"><text class="tb-icon">@Icon("find")</text></div>
             <div class="tb-btn" @onclick="() => FindClick(true)"><text class="tb-icon">@Icon("replace")</text></div>
             <div class="tb-sep"></div>
@@ -53,7 +49,7 @@
         {
             <FolderSidebar />
         }
-        <MonacEditorHost />
+        <EditorHost />
     </div>
 
     <StatusBar />

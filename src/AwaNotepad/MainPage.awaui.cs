@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using AwA.Arc;
+using AwA.Arc.Editor;
 using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
@@ -11,16 +13,12 @@ using AwaNotepad.Controls;
 using AwaNotepad.Interop;
 using AwaNotepad.Services;
 using AwaNotepad.Views;
-using Monac.Interop;
 
 namespace AwaNotepad;
 
 public partial class MainPage
 {
-    private EditorWindowHook? _mainHook;
     private NativeMenu? _menu;
-    private bool _allowWindowClose;
-    private bool _exitPromptActive;
     private bool _tabPromptActive;
 
     protected override void OnMount()
@@ -31,10 +29,8 @@ public partial class MainPage
         StorageProvider? storage = Root?.StorageProvider ?? window?.StorageProvider;
         AppServices.AttachWindow(window, storage, Root?.Host?.Dispatcher);
 
-        AppServices.CurrentShortcutHandler = HandleShortcut;
-        AppServices.CurrentZoomHandler = HandleZoom;
         AppServices.CurrentDropHandler = paths => _ = OpenFilesFromDropAsync(paths);
-        AppServices.CurrentOpenFilesHandler = paths => _ = OpenFilesFromDropAsync(paths);
+        AppServices.CurrentOpenFilesHandler = paths => OpenFiles(paths);
         AppServices.CurrentOpenFolderHandler = OpenFolderClick;
         AppServices.CurrentCloseTabHandler = session => RequestCloseTab(session);
         AppServices.CurrentNewTabHandler = NewTab;
@@ -43,18 +39,22 @@ public partial class MainPage
         docs.TitleChanged += OnTitleChanged;
         docs.ActiveDocumentChanged += OnActiveDocumentChanged;
 
+        // Arc theme tokens drive the CodeEditor's syntax colours; attach them to this UI root.
+        if (Root != null)
+        {
+            ArcTheme.Attach(Root);
+            ArcTheme.SetDark(Root, AppServices.Theme.IsDark.Value);
+        }
+
         if (window != null)
         {
             window.Title = docs.Status.Value.Title;
-            window.ClosingRequested += OnWindowClosingRequested;
         }
 
-        AttachMainWindowHook();
         BuildMenu();
 
         Root?.RequestAfterLayout(() =>
         {
-            AttachMainWindowHook();
             BuildMenu();
             if (AppServices.StartupFiles.Count > 0)
             {
@@ -70,40 +70,19 @@ public partial class MainPage
         DocumentManager docs = AppServices.Documents;
         AppServices.Theme.Changed -= OnThemeChanged;
         Localization.Changed -= OnLanguageChanged;
-        docs.TitleChanged -= OnTitleChanged;
-        docs.ActiveDocumentChanged -= OnActiveDocumentChanged;
-        if (ReferenceEquals(AppServices.CurrentShortcutHandler, (Func<uint, bool, bool, bool, bool>)HandleShortcut))
+        if (docs != null)
         {
-            AppServices.CurrentShortcutHandler = null;
+            docs.TitleChanged -= OnTitleChanged;
+            docs.ActiveDocumentChanged -= OnActiveDocumentChanged;
         }
-        AppServices.CurrentZoomHandler = null;
         AppServices.CurrentDropHandler = null;
         AppServices.CurrentOpenFilesHandler = null;
         AppServices.CurrentOpenFolderHandler = null;
         AppServices.CurrentCloseTabHandler = null;
         AppServices.CurrentNewTabHandler = null;
-        if (_mainHook != null)
+        if (AppServices.Preferences != null)
         {
-            _mainHook.Dispose();
-            _mainHook = null;
-        }
-        if (HostWindow != null)
-        {
-            HostWindow.ClosingRequested -= OnWindowClosingRequested;
-        }
-        AppServices.Preferences.Save();
-    }
-
-    private void AttachMainWindowHook()
-    {
-        if (_mainHook != null)
-        {
-            return;
-        }
-        // NativeViewHost reparents the active monac HWND into an internal clip container.
-        if (HostWindow?.Host?.Window is Win32Window win32 && win32.Handle != IntPtr.Zero)
-        {
-            _mainHook = EditorWindowHook.Attach(win32.Handle);
+            AppServices.Preferences.Save();
         }
     }
 
@@ -152,9 +131,6 @@ public partial class MainPage
         "save" => "\uE74E",
         "undo" => "\uE7A7",
         "redo" => "\uE7A6",
-        "cut" => "\uE8C6",
-        "copy" => "\uE8C8",
-        "paste" => "\uE77F",
         "find" => "\uE721",
         "replace" => "\uE8AB",
         "wrap" => "\uE8A9",
@@ -165,19 +141,17 @@ public partial class MainPage
 
     private string ThemeIcon() => AppServices.Theme.IsDark.Value ? "\uE706" : "\uE708";
 
-    // ---------- Toolbar / Tab click handlers ----------
+    // ---------- Toolbar / tab click handlers ----------
 
     private void NewTab()
     {
         AppServices.Documents.NewDocument();
-        RefreshMenu();
         FocusEditorSoon();
     }
 
     private void SelectTab(DocumentSession session)
     {
         AppServices.Documents.Activate(session);
-        RefreshMenu();
         FocusEditorSoon();
     }
 
@@ -197,40 +171,45 @@ public partial class MainPage
 
     private void UndoClick()
     {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        s.Editor.Undo();
-        MonacEditorHost.FocusActiveEditor();
+        EditorHost.CurrentEditor?.Undo();
+        FocusEditorSoon();
     }
 
     private void RedoClick()
     {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        s.Editor.Redo();
-        MonacEditorHost.FocusActiveEditor();
+        EditorHost.CurrentEditor?.Redo();
+        FocusEditorSoon();
     }
-
-    private void CutClick() => SendEditorMessage(Win32Native.WmCut);
-    private void CopyClick() => SendEditorMessage(Win32Native.WmCopy);
-    private void PasteClick() => SendEditorMessage(Win32Native.WmPaste);
 
     private void FindClick(bool replace)
     {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        s.Editor.FindBarOpen(replace);
-        MonacEditorHost.FocusActiveEditor();
+        CodeEditor? editor = EditorHost.CurrentEditor;
+        if (editor == null)
+        {
+            return;
+        }
+        if (replace)
+        {
+            editor.ShowFindReplace();
+        }
+        else
+        {
+            editor.ShowFind();
+        }
+        FocusEditorSoon();
     }
 
     private void ToggleWrapClick()
     {
         DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        s.WrapMode = s.WrapMode == MonacWrapMode.Word ? MonacWrapMode.Off : MonacWrapMode.Word;
-        AppServices.Preferences.WordWrap = s.WrapMode == MonacWrapMode.Word;
-        AppServices.Documents.ApplySessionOptions(s);
-        AppServices.Documents.UpdateStatus();
+        if (s == null)
+        {
+            return;
+        }
+        s.WrapMode = !s.WrapMode;
+        AppServices.Preferences.WordWrap = s.WrapMode;
+        EditorHost.Instance?.RefreshOptions();
+        AppServices.Documents.NotifyViewChanged(s);
         AppServices.Preferences.Save();
         RefreshMenu();
         FocusEditorSoon();
@@ -255,18 +234,6 @@ public partial class MainPage
 
     private DocumentSession? ActiveSession => AppServices.Documents.Active;
 
-    private void SendEditorMessage(uint msg)
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        nint hwnd = s.Hwnd;
-        if (hwnd != IntPtr.Zero)
-        {
-            Win32Native.SendMessageW(hwnd, msg, 0, 0);
-            Win32Native.SetFocus(hwnd);
-        }
-    }
-
     private void ShowError(string message)
     {
         if (string.IsNullOrEmpty(message)) return;
@@ -275,6 +242,7 @@ public partial class MainPage
 
     private void ShowInfo(string message)
     {
+        if (string.IsNullOrEmpty(message)) return;
         Win32Native.MessageBoxW(OwnerHwnd, message, T("error.title"), Win32Native.MbOk | Win32Native.MbIconInformation);
     }
 
@@ -294,6 +262,10 @@ public partial class MainPage
     private void OnThemeChanged()
     {
         AppServices.Preferences.DarkTheme = AppServices.Theme.IsDark.Value;
+        if (Root != null)
+        {
+            ArcTheme.SetDark(Root, AppServices.Theme.IsDark.Value);
+        }
         AppServices.Preferences.Save();
         RefreshMenu();
     }
@@ -312,10 +284,10 @@ public partial class MainPage
         UIRoot? root = Root;
         if (root == null)
         {
-            MonacEditorHost.FocusActiveEditor();
+            EditorHost.FocusEditor();
             return;
         }
-        root.RequestAfterLayout(() => root.RequestAfterLayout(MonacEditorHost.FocusActiveEditor));
+        root.RequestAfterLayout(() => root.RequestAfterLayout(EditorHost.FocusEditor));
     }
 
     // ---------- Async file operations ----------
@@ -357,7 +329,11 @@ public partial class MainPage
                 AppServices.Post(() => ShowError(T("message.fileDialogUnavailable")));
                 return;
             }
-            var options = new FilePickerOptions { Title = Localization.T("menu.file.open").Replace("&", string.Empty).Replace("...", string.Empty).Split('\t')[0], AllowMultiple = true };
+            var options = new FilePickerOptions
+            {
+                Title = Localization.T("menu.file.open").Replace("&", string.Empty).Replace("...", string.Empty).Split('\t')[0],
+                AllowMultiple = true,
+            };
             AddFileFilters(options);
             IReadOnlyList<StorageFile> files = await storage.OpenFilesAsync(options).ConfigureAwait(false);
             if (files == null || files.Count == 0)
@@ -581,33 +557,7 @@ public partial class MainPage
         return await SaveSessionAsync(session, saveAs).ConfigureAwait(false);
     }
 
-    private async Task<bool> ConfirmCloseAsync(DocumentSession session)
-    {
-        if (!session.IsModified)
-        {
-            return true;
-        }
-        int choice = await AppServices.InvokeAsync(() => Win32Native.MessageBoxW(
-            OwnerHwnd,
-            Localization.Format("message.saveChanges", session.DisplayName),
-            Localization.T("error.title"),
-            Win32Native.MbYesNoCancel | Win32Native.MbIconQuestion)).ConfigureAwait(false);
-        if (choice == Win32Native.IdCancel || choice == 0)
-        {
-            return false;
-        }
-        if (choice == Win32Native.IdNo)
-        {
-            return true;
-        }
-        if (choice == Win32Native.IdYes)
-        {
-            return await SaveSessionAsync(session, false).ConfigureAwait(false);
-        }
-        return false;
-    }
-
-    private async void RequestCloseTab(DocumentSession session)
+    private void RequestCloseTab(DocumentSession session)
     {
         if (_tabPromptActive)
         {
@@ -616,54 +566,30 @@ public partial class MainPage
         _tabPromptActive = true;
         try
         {
-            bool canClose = await ConfirmCloseAsync(session).ConfigureAwait(false);
-            if (!canClose)
+            if (session.IsModified)
             {
-                return;
-            }
-            await AppServices.InvokeAsync(() =>
-            {
-                if (!AppServices.Documents.Sessions.Contains(session))
+                int choice = Win32Native.MessageBoxW(
+                    OwnerHwnd,
+                    Localization.Format("message.saveChanges", session.DisplayName),
+                    Localization.T("error.title"),
+                    Win32Native.MbYesNoCancel | Win32Native.MbIconQuestion);
+                if (choice == Win32Native.IdCancel || choice == 0)
                 {
                     return;
                 }
-                AppServices.Documents.CloseSession(session);
-                RefreshMenu();
-                FocusEditorSoon();
-            }).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await AppServices.InvokeAsync(() => ShowError(ex.Message));
-        }
-        finally
-        {
-            _tabPromptActive = false;
-        }
-    }
-
-    private void RequestCloseActiveTab()
-    {
-        if (ActiveSession is { } s)
-        {
-            RequestCloseTab(s);
-        }
-    }
-
-    private void RevertActive()
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null || string.IsNullOrEmpty(s.FilePath)) return;
-        if (s.IsModified)
-        {
-            int r = Win32Native.MessageBoxW(OwnerHwnd,
-                Localization.Format("message.revert", s.DisplayName),
-                Localization.T("error.title"), Win32Native.MbYesNo | Win32Native.MbIconQuestion);
-            if (r != Win32Native.IdYes) return;
-        }
-        try
-        {
-            AppServices.Documents.ReloadSession(s);
+                if (choice == Win32Native.IdYes)
+                {
+                    if (!SaveActiveSync(session))
+                    {
+                        return;
+                    }
+                }
+            }
+            if (!AppServices.Documents.Sessions.Contains(session))
+            {
+                return;
+            }
+            AppServices.Documents.CloseSession(session);
             RefreshMenu();
             FocusEditorSoon();
         }
@@ -671,585 +597,70 @@ public partial class MainPage
         {
             ShowError(ex.Message);
         }
-    }
-
-    private void RequestExit()
-    {
-        HostWindow?.Close();
-    }
-
-    private void OnWindowClosingRequested(WindowClosingEventArgs e)
-    {
-        if (_allowWindowClose)
+        finally
         {
-            return;
+            _tabPromptActive = false;
         }
-        bool anyModified = false;
-        foreach (DocumentSession s in AppServices.Documents.Sessions)
+    }
+
+    private bool SaveActiveSync(DocumentSession session)
+    {
+        string? path = session.FilePath;
+        if (string.IsNullOrEmpty(path))
         {
-            if (s.IsModified)
+            path = PickSavePathAsync(session).GetAwaiter().GetResult();
+            if (string.IsNullOrEmpty(path))
             {
-                anyModified = true;
-                break;
+                return false;
             }
         }
-        if (!anyModified)
-        {
-            AppServices.Preferences.Save();
-            return;
-        }
-        e.Cancel = true;
-        if (_exitPromptActive)
-        {
-            return;
-        }
-        _ = PromptExitAsync();
-    }
-
-    private async Task PromptExitAsync()
-    {
-        if (_exitPromptActive)
-        {
-            return;
-        }
-        _exitPromptActive = true;
         try
         {
-            var snapshot = new List<DocumentSession>(AppServices.Documents.Sessions);
-            foreach (DocumentSession s in snapshot)
-            {
-                if (!AppServices.Documents.Sessions.Contains(s) || !s.IsModified)
-                {
-                    continue;
-                }
-                int choice = await AppServices.InvokeAsync(() => Win32Native.MessageBoxW(
-                    OwnerHwnd,
-                    Localization.Format("message.saveChanges", s.DisplayName),
-                    Localization.T("error.title"),
-                    Win32Native.MbYesNoCancel | Win32Native.MbIconQuestion)).ConfigureAwait(false);
-                if (choice == Win32Native.IdCancel || choice == 0)
-                {
-                    return;
-                }
-                if (choice == Win32Native.IdYes)
-                {
-                    bool saved = await SaveSessionAsync(s, false).ConfigureAwait(false);
-                    if (!saved)
-                    {
-                        return;
-                    }
-                }
-            }
-            await AppServices.InvokeAsync(() =>
-            {
-                _allowWindowClose = true;
-                AppServices.Preferences.Save();
-                HostWindow?.Close();
-            }).ConfigureAwait(false);
+            AppServices.Documents.SaveSession(session, path!);
+            return true;
         }
         catch (Exception ex)
         {
-            await AppServices.InvokeAsync(() => ShowError(ex.Message));
-        }
-        finally
-        {
-            _exitPromptActive = false;
+            ShowError(ex.Message);
+            return false;
         }
     }
 
-    // ---------- View / Encoding / EOL / Language commands ----------
+    // ---------- Dialogs ----------
 
-    private bool ToggleWrap()
+    private Window? CreateDialogWindow(string title, double width, double height)
     {
-        ToggleWrapClick();
-        return true;
-    }
-
-    private bool ToggleLineNumbers()
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return false;
-        s.ShowLineNumbers = !s.ShowLineNumbers;
-        AppServices.Preferences.ShowLineNumbers = s.ShowLineNumbers;
-        AppServices.Documents.ApplySessionOptions(s);
-        AppServices.Documents.UpdateStatus();
-        AppServices.Preferences.Save();
-        RefreshMenu();
-        FocusEditorSoon();
-        return true;
-    }
-
-    private bool ToggleIndentGuides()
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return false;
-        s.ShowIndentGuides = !s.ShowIndentGuides;
-        AppServices.Preferences.ShowIndentGuides = s.ShowIndentGuides;
-        AppServices.Documents.ApplySessionOptions(s);
-        AppServices.Preferences.Save();
-        RefreshMenu();
-        FocusEditorSoon();
-        return true;
-    }
-
-    private bool HandleZoom(int delta)
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return false;
-        float newSize = Math.Clamp(AppServices.Preferences.FontSize + delta, 6f, 72f);
-        if (Math.Abs(newSize - AppServices.Preferences.FontSize) < 0.01f)
+        var options = new WindowOptions
         {
-            return true;
-        }
-        AppServices.Preferences.FontSize = newSize;
-        AppServices.Documents.ApplyOptionsToAll();
-        AppServices.Documents.UpdateStatus();
-        AppServices.Preferences.Save();
-        FocusEditorSoon();
-        return true;
+            Title = title,
+            Size = new Size((float)width, (float)height),
+            Resizable = false,
+            ShowInTaskbar = true,
+            MinWidth = width,
+            MinHeight = height,
+            Icon = AppIcon.Load(),
+        };
+        return new Window(options);
     }
 
-    private void ResetZoom()
+    private void ShowDialog(Window dialog)
     {
-        AppServices.Preferences.FontSize = 14f;
-        AppServices.Documents.ApplyOptionsToAll();
-        AppServices.Documents.UpdateStatus();
-        AppServices.Preferences.Save();
-        FocusEditorSoon();
-    }
-
-    private void SetEncoding(TextEncodingKind encoding)
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        AppServices.Documents.SetEncoding(s, encoding);
-        RefreshMenu();
-        FocusEditorSoon();
-    }
-
-    private void SetLineEnding(LineEnding eol)
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        AppServices.Documents.SetLineEnding(s, eol);
-        RefreshMenu();
-        FocusEditorSoon();
-    }
-
-    private void SetLanguage(LanguageInfo language)
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        s.Language = language;
-        AppServices.Documents.ApplyLanguage(s);
-        AppServices.Documents.NotifyViewChanged(s);
-        RefreshMenu();
-        FocusEditorSoon();
-    }
-
-    private void ToggleToolbar()
-    {
-        AppServices.ToolbarVisible.Value = !AppServices.ToolbarVisible.Value;
-        AppServices.Preferences.ShowToolbar = AppServices.ToolbarVisible.Value;
-        AppServices.Preferences.Save();
-        RefreshMenu();
-        FocusEditorSoon();
-    }
-
-    // ---------- Keyboard shortcuts ----------
-
-    private bool HandleShortcut(uint vk, bool ctrl, bool shift, bool alt)
-    {
-        if (alt && !ctrl && vk == 0x73) // Alt+F4
+        Window? owner = HostWindow;
+        if (owner != null && !owner.IsClosed)
         {
-            RequestExit();
-            return true;
-        }
-        if (ctrl && !alt)
-        {
-            switch (vk)
+            dialog.Show(owner);
+            try
             {
-                case 'N':
-                    NewTab();
-                    return true;
-                case 'T':
-                    NewTab();
-                    return true;
-                case 'W':
-                    if (shift) return ToggleWrap();
-                    RequestCloseActiveTab();
-                    return true;
-                case 'O':
-                    if (shift)
-                    {
-                        OpenFolderClick();
-                    }
-                    else
-                    {
-                        OpenFileClick();
-                    }
-                    return true;
-                case 'S':
-                    SaveClick(shift);
-                    return true;
-                case 'G':
-                    if (shift) return ToggleIndentGuides();
-                    GoToLineClick();
-                    return true;
-                case 'A':
-                    return false; // handled by monac
-                case 'F':
-                case 'H':
-                    return false; // monac built-in find/replace bar
-                case 'D':
-                    if (shift)
-                    {
-                        EditCommand(TextCommands.DeleteLine);
-                    }
-                    else
-                    {
-                        EditCommand(TextCommands.DuplicateLine);
-                    }
-                    return true;
-                case 'U':
-                    CaseCommand(shift ? TextCommands.CaseStyle.Upper : TextCommands.CaseStyle.Lower);
-                    return true;
-                case 'J':
-                    EditCommand(TextCommands.JoinLines);
-                    return true;
-                case 0x74: // Ctrl+F5
-                    EditCommand(e => TextCommands.InsertDateTime(e, TextCommands.DateTimeKind.LongDate));
-                    return true;
-                case 0x09: // Tab
-                    AppServices.Documents.CycleActive(shift ? -1 : 1);
-                    RefreshMenu();
-                    FocusEditorSoon();
-                    return true;
-                case 0x21: // PageUp
-                    AppServices.Documents.CycleActive(-1);
-                    RefreshMenu();
-                    FocusEditorSoon();
-                    return true;
-                case 0x22: // PageDown
-                    AppServices.Documents.CycleActive(1);
-                    RefreshMenu();
-                    FocusEditorSoon();
-                    return true;
-                case 0x6B: // VK_ADD
-                case 0xBB: // VK_OEM_PLUS
-                    return HandleZoom(1);
-                case 0x6D: // VK_SUBTRACT
-                case 0xBD: // VK_OEM_MINUS
-                    return HandleZoom(-1);
-                case 0x30: // Ctrl+0
-                    ResetZoom();
-                    return true;
-                case 0x7A: // Ctrl+F11
-                    ToggleToolbar();
-                    return true;
-                case 0x7B: // Ctrl+F12
-                    SettingsClick();
-                    return true;
-                case 'M':
-                    return true;
-                case 'P':
-                    return true;
+                dialog.CenterOnOwner();
             }
-            if (shift)
+            catch
             {
-                switch (vk)
-                {
-                    case 'N':
-                        return ToggleLineNumbers();
-                    case 'G':
-                        return ToggleIndentGuides();
-                    case 'W':
-                        return ToggleWrap();
-                    case 'B':
-                        ToggleSidebar();
-                        return true;
-                }
             }
-        }
-        if (ctrl && alt && !shift)
-        {
-            switch (vk)
-            {
-                case 'U':
-                    CaseCommand(TextCommands.CaseStyle.Invert);
-                    return true;
-            }
-        }
-        if (!ctrl && alt)
-        {
-            switch (vk)
-            {
-                case 0x26: // Alt+Up
-                    MoveLineCommand(-1);
-                    return true;
-                case 0x28: // Alt+Down
-                    MoveLineCommand(1);
-                    return true;
-                case 'T':
-                    EditCommand(TextCommands.TrimTrailingBlanks);
-                    return true;
-                case 'R':
-                    EditCommand(TextCommands.RemoveBlankLines);
-                    return true;
-                case 'B':
-                    EditCommand(TextCommands.MergeBlankLines);
-                    return true;
-                case 'O':
-                    SortLinesCommand(false);
-                    return true;
-                case 'S':
-                    EditCommand(TextCommands.TransposeLines);
-                    return true;
-            }
-        }
-        if (!ctrl && !alt)
-        {
-            switch (vk)
-            {
-                case 0x74: // F5
-                    RevertActive();
-                    return true;
-                case 0x75: // F6
-                    SaveClick(true);
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    // ---------- Menu building ----------
-
-    private static NativeMenuItem Item(string text, Action? click = null, string? gesture = null)
-    {
-        var item = new NativeMenuItem(text ?? string.Empty) { IsEnabled = click != null };
-        if (click != null)
-        {
-            item.Click += click;
-        }
-        if (!string.IsNullOrEmpty(gesture))
-        {
-            item.Gesture = gesture;
-        }
-        return item;
-    }
-
-    private static NativeMenuItem LocItem(string key, Action? click = null)
-    {
-        string raw = Localization.T(key);
-        string text = raw;
-        string? gesture = null;
-        int tab = raw.IndexOf('\t');
-        if (tab >= 0)
-        {
-            text = raw[..tab];
-            gesture = raw[(tab + 1)..];
-        }
-        return Item(text, click, gesture);
-    }
-
-    private static NativeMenuItem LocCheckItem(string key, Action click, bool isChecked)
-    {
-        NativeMenuItem item = LocItem(key, click);
-        item.IsChecked = isChecked;
-        return item;
-    }
-
-    private static NativeMenuItem CheckItem(string text, Action click, bool isChecked)
-    {
-        NativeMenuItem item = Item(text, click);
-        item.IsChecked = isChecked;
-        return item;
-    }
-
-    private static NativeMenu MakeMenu(params NativeMenuItem[] items)
-    {
-        var menu = new NativeMenu();
-        foreach (NativeMenuItem item in items)
-        {
-            menu.Items.Add(item);
-        }
-        return menu;
-    }
-
-    private NativeMenu? BuildMenuModel()
-    {
-        DocumentSession? active = ActiveSession;
-        EditorPreferences prefs = AppServices.Preferences;
-
-        // File
-        var recentItems = new List<NativeMenuItem>();
-        if (prefs.RecentFiles.Count == 0)
-        {
-            recentItems.Add(LocItem("menu.file.recentEmpty"));
         }
         else
         {
-            foreach (string path in prefs.RecentFiles)
-            {
-                string captured = path;
-                recentItems.Add(Item(captured, () => OpenFiles(new[] { captured })));
-            }
+            dialog.Show();
         }
-        NativeMenu recentMenu = MakeMenu(recentItems.ToArray());
-
-        NativeMenu fileMenu = MakeMenu(
-            LocItem("menu.file.newTab", NewTab),
-            LocItem("menu.file.open", OpenFileClick),
-            LocItem("menu.file.openFolder", OpenFolderClick),
-            LocItem("menu.file.save", () => SaveClick(false)),
-            LocItem("menu.file.saveAs", () => SaveClick(true)),
-            LocItem("menu.file.revert", RevertActive),
-            NativeMenuItem.Separator(),
-            new NativeMenuItem(Localization.T("menu.file.recent")) { Submenu = recentMenu },
-            NativeMenuItem.Separator(),
-            LocItem("menu.file.closeTab", RequestCloseActiveTab),
-            LocItem("menu.file.exit", RequestExit));
-
-        // Edit
-        NativeMenu editMenu = MakeMenu(
-            LocItem("menu.edit.undo", UndoClick),
-            LocItem("menu.edit.redo", RedoClick),
-            NativeMenuItem.Separator(),
-            LocItem("menu.edit.cut", CutClick),
-            LocItem("menu.edit.copy", CopyClick),
-            LocItem("menu.edit.paste", PasteClick),
-            LocItem("menu.edit.selectAll", SendSelectAll),
-            NativeMenuItem.Separator(),
-            LocItem("menu.edit.duplicateLine", () => EditCommand(TextCommands.DuplicateLine)),
-            LocItem("menu.edit.deleteLine", () => EditCommand(TextCommands.DeleteLine)),
-            LocItem("menu.edit.moveLineUp", () => MoveLineCommand(-1)),
-            LocItem("menu.edit.moveLineDown", () => MoveLineCommand(1)),
-            LocItem("menu.edit.joinLines", () => EditCommand(TextCommands.JoinLines)),
-            LocItem("menu.edit.transposeLines", () => EditCommand(TextCommands.TransposeLines)),
-            NativeMenuItem.Separator(),
-            LocItem("menu.edit.trimTrailing", () => EditCommand(TextCommands.TrimTrailingBlanks)),
-            LocItem("menu.edit.removeBlankLines", () => EditCommand(TextCommands.RemoveBlankLines)),
-            LocItem("menu.edit.mergeBlankLines", () => EditCommand(TextCommands.MergeBlankLines)),
-            LocItem("menu.edit.sortAsc", () => SortLinesCommand(false)),
-            LocItem("menu.edit.sortDesc", () => SortLinesCommand(true)),
-            NativeMenuItem.Separator(),
-            LocItem("menu.edit.upperCase", () => CaseCommand(TextCommands.CaseStyle.Upper)),
-            LocItem("menu.edit.lowerCase", () => CaseCommand(TextCommands.CaseStyle.Lower)),
-            LocItem("menu.edit.invertCase", () => CaseCommand(TextCommands.CaseStyle.Invert)),
-            LocItem("menu.edit.titleCase", () => CaseCommand(TextCommands.CaseStyle.Title)),
-            LocItem("menu.edit.sentenceCase", () => CaseCommand(TextCommands.CaseStyle.Sentence)),
-            NativeMenuItem.Separator(),
-            LocItem("menu.edit.insertDateTime", () => EditCommand(e => TextCommands.InsertDateTime(e, TextCommands.DateTimeKind.LongDate))),
-            LocItem("menu.edit.insertShortDate", () => EditCommand(e => TextCommands.InsertDateTime(e, TextCommands.DateTimeKind.ShortDate))),
-            LocItem("menu.edit.insertUtcDateTime", () => EditCommand(e => TextCommands.InsertDateTime(e, TextCommands.DateTimeKind.UtcDateTime))),
-            LocItem("menu.edit.insertUnixTimestamp", () => EditCommand(e => TextCommands.InsertDateTime(e, TextCommands.DateTimeKind.UnixTimestamp))),
-            LocItem("menu.edit.insertGuid", () => EditCommand(e => TextCommands.InsertAtCaret(e, Guid.NewGuid().ToString("D")))));
-
-        // Search
-        NativeMenu searchMenu = MakeMenu(
-            LocItem("menu.search.find", () => FindClick(false)),
-            LocItem("menu.search.replace", () => FindClick(true)),
-            LocItem("menu.search.goToLine", GoToLineClick));
-
-        // View
-        NativeMenu uiLanguageMenu = MakeMenu(
-            LocCheckItem("menu.view.languageZh", () => SetUiLanguage(Localization.ZhCnCode), Localization.CurrentLanguage == UiLanguage.ZhCn),
-            LocCheckItem("menu.view.languageEn", () => SetUiLanguage(Localization.EnUsCode), Localization.CurrentLanguage == UiLanguage.EnUs));
-
-        NativeMenu viewMenu = MakeMenu(
-            LocCheckItem("menu.view.wordWrap", () => ToggleWrap(), active?.WrapMode == MonacWrapMode.Word),
-            LocCheckItem("menu.view.lineNumbers", () => ToggleLineNumbers(), active?.ShowLineNumbers ?? true),
-            LocCheckItem("menu.view.indentGuides", () => ToggleIndentGuides(), active?.ShowIndentGuides ?? true),
-            LocCheckItem("menu.view.showToolbar", ToggleToolbar, AppServices.ToolbarVisible.Value),
-            LocCheckItem("menu.view.showSidebar", ToggleSidebar, AppServices.SidebarVisible.Value),
-            NativeMenuItem.Separator(),
-            LocItem("menu.view.zoomIn", () => HandleZoom(1)),
-            LocItem("menu.view.zoomOut", () => HandleZoom(-1)),
-            LocItem("menu.view.resetZoom", ResetZoom),
-            NativeMenuItem.Separator(),
-            LocCheckItem("menu.view.darkMode", ToggleThemeClick, AppServices.Theme.IsDark.Value),
-            NativeMenuItem.Separator(),
-            LocItem("menu.view.settings", SettingsClick),
-            new NativeMenuItem(Localization.T("menu.view.uiLanguage")) { Submenu = uiLanguageMenu });
-
-        // Encoding
-        NativeMenu encodingMenu = MakeMenu(
-            LocCheckItem("menu.encoding.ansi", () => SetEncoding(TextEncodingKind.Ansi), active?.Encoding == TextEncodingKind.Ansi),
-            LocCheckItem("menu.encoding.utf8", () => SetEncoding(TextEncodingKind.Utf8), active?.Encoding == TextEncodingKind.Utf8),
-            LocCheckItem("menu.encoding.utf8Bom", () => SetEncoding(TextEncodingKind.Utf8Bom), active?.Encoding == TextEncodingKind.Utf8Bom),
-            LocCheckItem("menu.encoding.utf16Le", () => SetEncoding(TextEncodingKind.Utf16Le), active?.Encoding == TextEncodingKind.Utf16Le),
-            LocCheckItem("menu.encoding.utf16Be", () => SetEncoding(TextEncodingKind.Utf16Be), active?.Encoding == TextEncodingKind.Utf16Be),
-            LocCheckItem("menu.encoding.oem", () => SetEncoding(TextEncodingKind.Oem), active?.Encoding == TextEncodingKind.Oem));
-
-        // Line endings
-        NativeMenu eolMenu = MakeMenu(
-            LocCheckItem("menu.eol.crlf", () => SetLineEnding(LineEnding.CrLf), active?.LineEnding == LineEnding.CrLf),
-            LocCheckItem("menu.eol.lf", () => SetLineEnding(LineEnding.Lf), active?.LineEnding == LineEnding.Lf),
-            LocCheckItem("menu.eol.cr", () => SetLineEnding(LineEnding.Cr), active?.LineEnding == LineEnding.Cr));
-
-        // Syntax
-        var langItems = new List<NativeMenuItem>
-        {
-            CheckItem(Localization.LanguageDisplayName(LanguageMap.PlainText), () => SetLanguage(LanguageMap.PlainText), active?.Language.Id == LanguageMap.PlainTextId),
-        };
-        foreach (LanguageInfo lang in LanguageMap.All)
-        {
-            LanguageInfo captured = lang;
-            langItems.Add(CheckItem(Localization.LanguageDisplayName(captured), () => SetLanguage(captured),
-                string.Equals(active?.Language.Id, captured.Id, StringComparison.OrdinalIgnoreCase)));
-        }
-        NativeMenu languageMenu = MakeMenu(langItems.ToArray());
-
-        // Help
-        NativeMenu helpMenu = MakeMenu(
-            LocItem("menu.help.about", ShowAbout));
-
-        var main = new NativeMenu();
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.file")) { Submenu = fileMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.edit")) { Submenu = editMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.search")) { Submenu = searchMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.view")) { Submenu = viewMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.encoding")) { Submenu = encodingMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.lineEndings")) { Submenu = eolMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.syntax")) { Submenu = languageMenu });
-        main.Items.Add(new NativeMenuItem(Localization.T("menu.help")) { Submenu = helpMenu });
-        return main;
-    }
-
-    private void BuildMenu()
-    {
-        NativeMenu? main = BuildMenuModel();
-        _menu = main;
-        NativeMenuBar? bar = HostWindow?.MenuBar;
-        if (bar != null)
-        {
-            bar.Menu = main;
-        }
-    }
-
-    internal NativeMenu? MenuForTests => _menu;
-
-    private void SetUiLanguage(string code)
-    {
-        Localization.SetLanguage(code);
-        AppServices.Preferences.Language = Localization.NormalizeCode(code);
-        AppServices.Preferences.Save();
-        RefreshMenu();
-    }
-
-    private void SendSelectAll()
-    {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        int lines = s.Editor.LineCount;
-        if (lines <= 0) return;
-        uint lastLine = (uint)(lines - 1);
-        uint lastCol = (uint)s.Editor.GetLine(lastLine).Length;
-        s.Editor.SetSelections(new[]
-        {
-            new MonacSelection { Anchor = new MonacPos(0, 0), Active = new MonacPos(lastLine, lastCol) },
-        });
-        MonacEditorHost.FocusActiveEditor();
     }
 
     private void ShowAbout()
@@ -1300,6 +711,7 @@ public partial class MainPage
         Localization.SetLanguage(result.Language);
         AppServices.Theme.SetDark(result.DarkTheme);
         AppServices.Documents.ApplySettingsChanged();
+        EditorHost.Instance?.RefreshOptions();
         AppServices.Preferences.Save();
         RefreshMenu();
         FocusEditorSoon();
@@ -1309,15 +721,13 @@ public partial class MainPage
     {
         DocumentSession? s = ActiveSession;
         if (s == null) return Task.CompletedTask;
-        int maxLine = Math.Max(1, s.Editor.LineCount);
-        MonacPos caret = TextCommands.PrimaryCaret(s.Editor);
         Window? win = CreateDialogWindow(Localization.T("goto.title"), 380, 240);
         if (win == null) return Task.CompletedTask;
         win.Content = new Views.GoToLineDialog
         {
-            MaxLine = maxLine,
-            CurrentLine = (int)caret.Line + 1,
-            CurrentColumn = (int)caret.Col + 1,
+            MaxLine = Math.Max(1, CountLines(s.TextLf)),
+            CurrentLine = s.CursorLine + 1,
+            CurrentColumn = s.CursorColumn + 1,
             OnCancel = win.Close,
             OnGo = (line, col) =>
             {
@@ -1329,63 +739,45 @@ public partial class MainPage
         return Task.CompletedTask;
     }
 
-    private Window? CreateDialogWindow(string title, double width, double height)
+    private static int CountLines(string textLf)
     {
-        var options = new WindowOptions
+        if (string.IsNullOrEmpty(textLf))
         {
-            Title = title,
-            Size = new Size((float)width, (float)height),
-            Resizable = false,
-            // Owned windows are not shown in the taskbar automatically; leaving ShowInTaskbar=true
-            // avoids WS_EX_TOOLWINDOW which makes the title bar icon disappear on Windows 11.
-            ShowInTaskbar = true,
-            MinWidth = width,
-            MinHeight = height,
-            Icon = AppIcon.Load(),
-        };
-        return new Window(options);
-    }
-
-    private void ShowDialog(Window dialog)
-    {
-        Window? owner = HostWindow;
-        if (owner != null && !owner.IsClosed)
-        {
-            dialog.Show(owner);
-            try
-            {
-                dialog.CenterOnOwner();
-            }
-            catch
-            {
-            }
+            return 1;
         }
-        else
+        int lines = 1;
+        foreach (char c in textLf)
         {
-            dialog.Show();
+            if (c == '\n') lines++;
         }
+        return lines;
     }
 
     private void GoToLine(int line, int col)
     {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        TextCommands.GoToLine(s.Editor, line, col);
-        s.Editor.FindBarClose();
+        CodeEditor? editor = EditorHost.CurrentEditor;
+        if (editor == null)
+        {
+            return;
+        }
+        var position = new TextPosition(Math.Max(1, line), Math.Max(1, col));
+        editor.SetPosition(position, "api");
+        editor.RevealPositionInCenter(position);
         FocusEditorSoon();
     }
 
-    private void EditCommand(Action<MonacEditor> action)
+    // ---------- Menu building (Notepad4.rc menu, display-only in the shell) ----------
+
+    private void BuildMenu()
     {
-        DocumentSession? s = ActiveSession;
-        if (s == null) return;
-        action(s.Editor);
-        AppServices.Documents.UpdateStatus();
-        RefreshMenu();
-        FocusEditorSoon();
+        NativeMenu main = Notepad4Menu.BuildNativeMenu();
+        _menu = main;
+        NativeMenuBar? bar = HostWindow?.MenuBar;
+        if (bar != null)
+        {
+            bar.Menu = main;
+        }
     }
 
-    private void MoveLineCommand(int delta) => EditCommand(e => TextCommands.MoveLine(e, delta));
-    private void CaseCommand(TextCommands.CaseStyle style) => EditCommand(e => TextCommands.ConvertCase(e, style));
-    private void SortLinesCommand(bool descending) => EditCommand(e => TextCommands.SortLines(e, descending, ignoreCase: true));
+    internal NativeMenu? MenuForTests => _menu;
 }

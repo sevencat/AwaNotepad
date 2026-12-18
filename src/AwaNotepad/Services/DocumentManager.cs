@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using AwAUI.UI;
-using Monac.Interop;
 
 namespace AwaNotepad.Services;
 
@@ -38,18 +37,12 @@ public sealed class DocumentManager : IDisposable
     {
         _prefs = prefs;
         _theme = theme;
-        _theme.Changed += ApplyThemeToAll;
         Localization.Changed += OnLanguageChanged;
     }
 
     public void Dispose()
     {
-        _theme.Changed -= ApplyThemeToAll;
         Localization.Changed -= OnLanguageChanged;
-        foreach (DocumentSession session in _sessions)
-        {
-            session.Dispose();
-        }
         _sessions.Clear();
     }
 
@@ -70,7 +63,7 @@ public sealed class DocumentManager : IDisposable
     {
         if (_sessions.Count == 0)
         {
-            var session = CreateNewSession(null, string.Empty, TextEncodingKind.Utf8, LineEnding.CrLf, LanguageMap.PlainText);
+            DocumentSession session = CreateNewSession(null, string.Empty, TextEncodingKind.Utf8, LineEnding.CrLf, LanguageMap.PlainText);
             AddSession(session, activate: true);
             return session;
         }
@@ -79,7 +72,7 @@ public sealed class DocumentManager : IDisposable
 
     public DocumentSession NewDocument()
     {
-        var session = CreateNewSession(null, string.Empty, TextEncodingKind.Utf8, LineEnding.CrLf, LanguageMap.PlainText);
+        DocumentSession session = CreateNewSession(null, string.Empty, TextEncodingKind.Utf8, LineEnding.CrLf, LanguageMap.PlainText);
         AddSession(session, activate: true);
         return session;
     }
@@ -92,30 +85,17 @@ public sealed class DocumentManager : IDisposable
         LanguageInfo language)
     {
         int untitledNumber = ++_untitledCounter;
-
-        var options = BuildOptions(wrapMode: null, eol: lineEnding, showLineNumbers: null, showIndentGuides: null);
-        MonacEditor editor = MonacEditor.Create(options);
-        var session = new DocumentSession(_nextId++, editor, untitledNumber, _prefs)
+        var session = new DocumentSession(_nextId++, untitledNumber, _prefs)
         {
-            Encoding = encoding,
-            LineEnding = lineEnding,
-            Language = language,
+            WrapMode = _prefs.WordWrap,
+            ShowLineNumbers = _prefs.ShowLineNumbers,
+            ShowIndentGuides = _prefs.ShowIndentGuides,
         };
-
-        session.ModifiedChanged += _ => OnSessionChanged(session, metadata: true);
-        session.CursorChanged += _ => OnCursorChanged(session);
-        session.MetadataChanged += _ => OnSessionChanged(session, metadata: true);
-        session.TextChanged += _ => OnSessionChanged(session, metadata: false);
-
         if (path != null)
         {
             session.SetFilePath(path);
         }
-
-        ApplySessionOptions(session);
         session.LoadText(textLf, encoding, lineEnding, language);
-        ApplyLanguage(session);
-        AppTheme.ApplyTokenStyles(editor, _theme.IsDark.Value);
         return session;
     }
 
@@ -132,98 +112,16 @@ public sealed class DocumentManager : IDisposable
         UpdateStatus();
     }
 
-    public MonacEditorOptions BuildOptions(
-        MonacWrapMode? wrapMode,
-        LineEnding eol,
-        bool? showLineNumbers,
-        bool? showIndentGuides)
-    {
-        return new MonacEditorOptions
-        {
-            FontFamily = _prefs.FontFamily,
-            FontSize = _prefs.FontSize,
-            TabSize = (uint)Math.Clamp(_prefs.TabSize, 1, 16),
-            InsertSpaces = _prefs.InsertSpaces,
-            WrapMode = wrapMode ?? (_prefs.WordWrap ? MonacWrapMode.Word : MonacWrapMode.Off),
-            EolMode = ToNativeEol(eol),
-            ShowLineNumbers = showLineNumbers ?? _prefs.ShowLineNumbers,
-            ShowIndentGuides = showIndentGuides ?? _prefs.ShowIndentGuides,
-            Theme = _theme.CurrentNativeTheme,
-        };
-    }
-
-    private static MonacEolMode ToNativeEol(LineEnding eol) =>
-        eol == LineEnding.CrLf ? MonacEolMode.CrLf : MonacEolMode.Lf;
-
-    public MonacEditorOptions BuildOptions(DocumentSession session) =>
-        BuildOptions(session.WrapMode, session.LineEnding, session.ShowLineNumbers, session.ShowIndentGuides);
-
-    public void ApplySessionOptions(DocumentSession session)
-    {
-        if (session.Editor.IsDisposed)
-        {
-            return;
-        }
-        session.Editor.ApplyOptions(BuildOptions(session));
-        AppTheme.ApplyTokenStyles(session.Editor, _theme.IsDark.Value);
-    }
-
-    public void ApplyLanguage(DocumentSession session)
-    {
-        if (session.Editor.IsDisposed)
-        {
-            return;
-        }
-        if (!session.Language.HasLexer)
-        {
-            session.Editor.SetLanguage(null);
-            return;
-        }
-        if (session.Language.BuiltIn)
-        {
-            session.Editor.SetLanguage(session.Language.Id);
-            return;
-        }
-        if (CodeLexer.TryGetLexer(session.Language.Id, out MonacLexerVtable vtable, out nint userdata))
-        {
-            session.Editor.SetCustomLexer(vtable, userdata);
-        }
-        else
-        {
-            session.Editor.SetLanguage(null);
-        }
-    }
-
-    public void ApplyOptionsToAll()
-    {
-        foreach (DocumentSession session in _sessions)
-        {
-            ApplySessionOptions(session);
-        }
-    }
-
-    private void ApplyThemeToAll()
-    {
-        foreach (DocumentSession session in _sessions)
-        {
-            if (!session.Editor.IsDisposed)
-            {
-                session.Editor.ApplyOptions(BuildOptions(session));
-                AppTheme.ApplyTokenStyles(session.Editor, _theme.IsDark.Value);
-            }
-        }
-    }
-
     public void ApplySettingsChanged()
     {
         foreach (DocumentSession session in _sessions)
         {
-            session.WrapMode = _prefs.WordWrap ? MonacWrapMode.Word : MonacWrapMode.Off;
+            session.WrapMode = _prefs.WordWrap;
             session.ShowLineNumbers = _prefs.ShowLineNumbers;
             session.ShowIndentGuides = _prefs.ShowIndentGuides;
-            ApplySessionOptions(session);
         }
         UpdateStatus();
+        BumpTabs();
     }
 
     public void Activate(DocumentSession session)
@@ -268,7 +166,6 @@ public sealed class DocumentManager : IDisposable
     public List<string> OpenFiles(IReadOnlyList<string> paths)
     {
         var errors = new List<string>();
-        DocumentSession? lastNew = null;
         foreach (string rawPath in paths)
         {
             if (string.IsNullOrWhiteSpace(rawPath))
@@ -290,7 +187,6 @@ public sealed class DocumentManager : IDisposable
             if (existing != null)
             {
                 Activate(existing);
-                lastNew = null;
                 continue;
             }
 
@@ -299,8 +195,8 @@ public sealed class DocumentManager : IDisposable
                 LoadedText loaded = TextFileService.LoadFile(path);
                 LanguageInfo language = LanguageMap.FromPath(path);
                 DocumentSession session = CreateNewSession(path, loaded.Text, loaded.Encoding, loaded.LineEnding, language);
+                session.IsLargeFile = loaded.ByteCount >= 10 * 1024 * 1024;
                 AddSession(session, activate: true);
-                lastNew = session;
                 _prefs.AddRecentFile(path);
             }
             catch (Exception ex)
@@ -331,20 +227,18 @@ public sealed class DocumentManager : IDisposable
 
     public bool SaveSession(DocumentSession session, string path)
     {
-        string textLf = session.GetTextLf();
-        TextFileService.SaveFile(path, textLf, session.Encoding, session.LineEnding);
+        TextFileService.SaveFile(path, session.TextLf, session.Encoding, session.LineEnding);
         LanguageInfo language = LanguageMap.FromPath(path);
         bool languageChanged = language.Id != session.Language.Id;
         session.MarkSaved(path, session.Encoding, session.LineEnding, language);
         _prefs.AddRecentFile(path);
         _prefs.Save();
-
         if (languageChanged)
         {
-            ApplyLanguage(session);
+            ActiveDocumentChanged?.Invoke(Active);
         }
-        ApplySessionOptions(session);
-        OnSessionChanged(session, metadata: true);
+        BumpTabs();
+        UpdateStatus();
         return true;
     }
 
@@ -357,9 +251,12 @@ public sealed class DocumentManager : IDisposable
         LoadedText loaded = TextFileService.LoadFile(session.FilePath);
         LanguageInfo language = LanguageMap.FromPath(session.FilePath);
         session.LoadText(loaded.Text, loaded.Encoding, loaded.LineEnding, language);
-        ApplySessionOptions(session);
-        ApplyLanguage(session);
-        OnSessionChanged(session, metadata: true);
+        if (ReferenceEquals(session, Active))
+        {
+            ActiveDocumentChanged?.Invoke(session);
+        }
+        BumpTabs();
+        UpdateStatus();
         return true;
     }
 
@@ -381,7 +278,6 @@ public sealed class DocumentManager : IDisposable
             _sessions.Add(replacement);
             _activeIndex = 0;
             ActiveDocumentChanged?.Invoke(replacement);
-            session.Dispose();
             BumpTabs();
             DocumentsChanged?.Invoke();
             UpdateStatus();
@@ -398,42 +294,49 @@ public sealed class DocumentManager : IDisposable
             _activeIndex--;
         }
 
-        session.Dispose();
         BumpTabs();
         DocumentsChanged?.Invoke();
+        UpdateStatus();
+    }
+
+    /// <summary>Called by the shell after the editor control produced new text for the active session.</summary>
+    public void NotifyDocumentEdited(DocumentSession session)
+    {
+        if (!ReferenceEquals(session, Active))
+        {
+            return;
+        }
+        BumpTabs();
+        UpdateStatus();
+    }
+
+    public void UpdateCursor(DocumentSession session, int line, int column)
+    {
+        if (!ReferenceEquals(session, Active))
+        {
+            return;
+        }
+        session.SetCursor(line, column);
         UpdateStatus();
     }
 
     public void SetEncoding(DocumentSession session, TextEncodingKind encoding)
     {
         session.Encoding = encoding;
-        OnSessionChanged(session, metadata: true);
+        BumpTabs();
+        UpdateStatus();
     }
 
     public void SetLineEnding(DocumentSession session, LineEnding eol)
     {
         session.LineEnding = eol;
-        ApplySessionOptions(session);
-        OnSessionChanged(session, metadata: true);
-    }
-
-    public void NotifyViewChanged(DocumentSession session)
-    {
-        session.NotifyViewChanged();
-    }
-
-    private void OnSessionChanged(DocumentSession session, bool metadata)
-    {
         BumpTabs();
         UpdateStatus();
     }
 
-    private void OnCursorChanged(DocumentSession session)
+    public void NotifyViewChanged(DocumentSession session)
     {
-        if (!ReferenceEquals(session, Active))
-        {
-            return;
-        }
+        BumpTabs();
         UpdateStatus();
     }
 
@@ -471,7 +374,7 @@ public sealed class DocumentManager : IDisposable
 
     private static string BuildMode(DocumentSession s)
     {
-        string wrap = s.WrapMode == MonacWrapMode.Word ? Localization.T("status.wrap") : Localization.T("status.noWrap");
+        string wrap = s.WrapMode ? Localization.T("status.wrap") : Localization.T("status.noWrap");
         return s.IsReadOnly ? Localization.Format("status.mode", Localization.T("status.readOnly"), wrap) : wrap;
     }
 
@@ -481,10 +384,7 @@ public sealed class DocumentManager : IDisposable
         return $"{name} - {Localization.T("app.name")}";
     }
 
-    public void SavePreferences()
-    {
-        _prefs.Save();
-    }
+    public void SavePreferences() => _prefs.Save();
 
     public void ReloadPreferences()
     {

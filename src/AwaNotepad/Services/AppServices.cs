@@ -26,14 +26,11 @@ public static class AppServices
     public static State<string> SidebarRoot { get; } = new(string.Empty);
     public static State<string> UiFont { get; } = new("Segoe UI");
 
-    public static Func<uint, bool, bool, bool, bool>? CurrentShortcutHandler { get; set; }
-    public static Func<int, bool>? CurrentZoomHandler { get; set; }
     public static Action<IReadOnlyList<string>>? CurrentDropHandler { get; set; }
     public static Action<string[]>? CurrentOpenFilesHandler { get; set; }
     public static Action? CurrentOpenFolderHandler { get; set; }
     public static Action<DocumentSession>? CurrentCloseTabHandler { get; set; }
     public static Action? CurrentNewTabHandler { get; set; }
-    public static Action? CurrentThemeChanged { get; set; }
 
     public static void Initialize(string[] args, EditorPreferences? preferencesOverride = null)
     {
@@ -67,7 +64,7 @@ public static class AppServices
             }
             else if (string.Equals(arg, "--devtools", StringComparison.OrdinalIgnoreCase))
             {
-                // consumed by Program.cs
+                // consumed by the AwAUI host
             }
             else if (!arg.StartsWith("-", StringComparison.Ordinal) && Directory.Exists(arg))
             {
@@ -166,8 +163,6 @@ public static class AppServices
         Dispatcher = null;
         StartupFiles = Array.Empty<string>();
         StartupFolders = Array.Empty<string>();
-        CurrentShortcutHandler = null;
-        CurrentZoomHandler = null;
         CurrentDropHandler = null;
         CurrentOpenFilesHandler = null;
         CurrentOpenFolderHandler = null;

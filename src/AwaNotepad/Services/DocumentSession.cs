@@ -1,20 +1,19 @@
 using System;
 using System.IO;
-using Monac.Interop;
 
 namespace AwaNotepad.Services;
 
-/// <summary>One open document: file metadata, encoding/EOL, and its native monac editor instance.</summary>
-public sealed class DocumentSession : IDisposable
+/// <summary>
+/// One open document: file metadata, encoding/EOL, and the cached LF text shown by the shared editor control.
+/// The Arc code editor surface is a single self-drawn component in the shell; each tab keeps its own text,
+/// cursor and view options here and the shell swaps them into the editor when the tab changes.
+/// </summary>
+public sealed class DocumentSession
 {
-    private bool _loading;
-    private bool _disposed;
-
     public int Id { get; }
-    public MonacEditor Editor { get; }
-
     public string? FilePath { get; private set; }
     public int UntitledNumber { get; }
+
     public string DisplayName => string.IsNullOrEmpty(FilePath)
         ? Localization.Format("tab.untitled", UntitledNumber)
         : Path.GetFileName(FilePath);
@@ -25,7 +24,7 @@ public sealed class DocumentSession : IDisposable
     public bool IsReadOnly { get; set; }
     public bool IsLargeFile { get; set; }
 
-    public MonacWrapMode WrapMode { get; set; }
+    public bool WrapMode { get; set; }
     public bool ShowLineNumbers { get; set; }
     public bool ShowIndentGuides { get; set; }
     public LanguageInfo Language { get; set; }
@@ -33,53 +32,30 @@ public sealed class DocumentSession : IDisposable
     public int CursorLine { get; private set; }
     public int CursorColumn { get; private set; }
 
-    public event Action<DocumentSession>? TextChanged;
-    public event Action<DocumentSession>? ModifiedChanged;
-    public event Action<DocumentSession>? CursorChanged;
-    public event Action<DocumentSession>? MetadataChanged;
+    /// <summary>Document text normalized to LF; kept in sync with editor edits.</summary>
+    public string TextLf { get; private set; } = string.Empty;
 
-    public DocumentSession(int id, MonacEditor editor, int untitledNumber, EditorPreferences prefs)
+    public DocumentSession(int id, int untitledNumber, EditorPreferences prefs)
     {
         Id = id;
-        Editor = editor;
         UntitledNumber = untitledNumber;
         Encoding = TextEncodingKind.Utf8;
         LineEnding = LineEnding.CrLf;
-        WrapMode = prefs.WordWrap ? MonacWrapMode.Word : MonacWrapMode.Off;
+        WrapMode = prefs.WordWrap;
         ShowLineNumbers = prefs.ShowLineNumbers;
         ShowIndentGuides = prefs.ShowIndentGuides;
         Language = LanguageMap.PlainText;
-
-        Editor.TextChanged += OnTextChanged;
-        Editor.CursorChanged += OnCursorChanged;
     }
-
-    public nint Hwnd => Editor.Hwnd;
 
     public void LoadText(string textLf, TextEncodingKind encoding, LineEnding lineEnding, LanguageInfo language)
     {
         Encoding = encoding;
         LineEnding = lineEnding;
         Language = language;
-        _loading = true;
-        try
-        {
-            Editor.SetText(TextFileService.NormalizeToLf(textLf));
-        }
-        finally
-        {
-            _loading = false;
-        }
+        TextLf = TextFileService.NormalizeToLf(textLf);
         CursorLine = 0;
         CursorColumn = 0;
         IsModified = false;
-        ModifiedChanged?.Invoke(this);
-        MetadataChanged?.Invoke(this);
-    }
-
-    public string GetTextLf()
-    {
-        return TextFileService.NormalizeToLf(Editor.GetText());
     }
 
     public void MarkSaved(string path, TextEncodingKind encoding, LineEnding lineEnding, LanguageInfo language)
@@ -89,69 +65,27 @@ public sealed class DocumentSession : IDisposable
         LineEnding = lineEnding;
         Language = language;
         IsModified = false;
-        ModifiedChanged?.Invoke(this);
-        MetadataChanged?.Invoke(this);
     }
 
-    public void SetFilePath(string path)
+    public void SetFilePath(string path) => FilePath = path;
+
+    public bool UpdateText(string textLf)
     {
-        FilePath = path;
-        MetadataChanged?.Invoke(this);
+        string normalized = TextFileService.NormalizeToLf(textLf);
+        if (string.Equals(normalized, TextLf, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        TextLf = normalized;
+        IsModified = true;
+        return true;
     }
 
-    public void ClearModified()
+    public void SetCursor(int line, int column)
     {
-        if (IsModified)
-        {
-            IsModified = false;
-            ModifiedChanged?.Invoke(this);
-        }
+        CursorLine = Math.Max(0, line);
+        CursorColumn = Math.Max(0, column);
     }
 
-    public void NotifyViewChanged()
-    {
-        ModifiedChanged?.Invoke(this);
-    }
-
-    private void OnTextChanged(MonacEditor editor, ulong versionId)
-    {
-        if (_loading)
-        {
-            return;
-        }
-        if (!IsModified)
-        {
-            IsModified = true;
-            ModifiedChanged?.Invoke(this);
-        }
-        TextChanged?.Invoke(this);
-    }
-
-    private void OnCursorChanged(MonacEditor editor, MonacPos pos)
-    {
-        if (CursorLine == (int)pos.Line && CursorColumn == (int)pos.Col)
-        {
-            return;
-        }
-        CursorLine = (int)pos.Line;
-        CursorColumn = (int)pos.Col;
-        CursorChanged?.Invoke(this);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-        _disposed = true;
-        Editor.TextChanged -= OnTextChanged;
-        Editor.CursorChanged -= OnCursorChanged;
-        nint hwnd = Editor.Hwnd;
-        if (hwnd != IntPtr.Zero)
-        {
-            Interop.EditorWindowHook.Detach(hwnd);
-        }
-        Editor.Dispose();
-    }
+    public void ClearModified() => IsModified = false;
 }

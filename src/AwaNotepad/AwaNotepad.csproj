@@ -14,13 +14,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.2.0" />
-    <PackageReference Include="AwAUI.Markup" Version="0.2.0" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.0" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Monac.Interop\Monac.Interop.csproj" />
+    <PackageReference Include="AwAUI" Version="0.2.25" />
+    <PackageReference Include="AwAUI.Markup" Version="0.2.25" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.25" />
+    <PackageReference Include="AwAUI.Arc.Editor.Controls" Version="0.1.14" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,22 +29,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Native\monac.dll" Link="monac.dll" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Native\monac_lsp.dll" Link="monac_lsp.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AwaNotepad.ico" Link="AwaNotepad.ico" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
-  <!--
-    NativeAOT 链接时，MSBuild 会调用 findvcvarsall.bat 探测 VC/Windows SDK 库目录。
-    在受限环境中若自动探测失败，可通过下面两个属性显式提供 Windows SDK 的 lib 目录，例如：
-      -p:AwaNativeSdkUmLibPath="E:\Windows Kits\10\Lib\10.0.26100.0\um\x64"
-      -p:AwaNativeSdkUcrtLibPath="E:\Windows Kits\10\Lib\10.0.26100.0\ucrt\x64"
-  -->
-  <ItemGroup Condition="'$(AwaNativeSdkUmLibPath)' != ''">
-    <AdditionalNativeLibraryDirectories Include="$(AwaNativeSdkUmLibPath)" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(AwaNativeSdkUcrtLibPath)' != ''">
-    <AdditionalNativeLibraryDirectories Include="$(AwaNativeSdkUcrtLibPath)" />
+    <Content Include="Resources\Notepad4Menu.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
