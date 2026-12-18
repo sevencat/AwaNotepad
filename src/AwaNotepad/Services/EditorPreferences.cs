@@ -25,6 +25,9 @@ public sealed class EditorPreferences
     public bool ShowIndentGuides { get; set; } = true;
     public bool ShowToolbar { get; set; } = true;
     public bool ShowSidebar { get; set; } = true;
+    public bool MarkdownPreview { get; set; }
+    /// <summary>Fraction of the workspace width taken by the editor pane when the Markdown preview is shown (0.15–0.85).</summary>
+    public double EditorPaneRatio { get; set; } = 0.55;
     public string SidebarRoot { get; set; } = string.Empty;
     public IReadOnlyList<string> RecentFiles => _recentFiles;
 
@@ -109,6 +112,13 @@ public sealed class EditorPreferences
             case "showsidebar":
                 ShowSidebar = ParseBool(value, ShowSidebar);
                 break;
+            case "markdownpreview":
+                MarkdownPreview = ParseBool(value, MarkdownPreview);
+                break;
+            case "editorpaneratio":
+                if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double ratio) && ratio >= 0.15 && ratio <= 0.85)
+                    EditorPaneRatio = ratio;
+                break;
             case "sidebarroot":
                 SidebarRoot = value;
                 break;
@@ -160,6 +170,8 @@ public sealed class EditorPreferences
             sb.AppendLine("ShowIndentGuides=" + (ShowIndentGuides ? "1" : "0"));
             sb.AppendLine("ShowToolbar=" + (ShowToolbar ? "1" : "0"));
             sb.AppendLine("ShowSidebar=" + (ShowSidebar ? "1" : "0"));
+            sb.AppendLine("MarkdownPreview=" + (MarkdownPreview ? "1" : "0"));
+            sb.AppendLine("EditorPaneRatio=" + EditorPaneRatio.ToString("0.####", CultureInfo.InvariantCulture));
             sb.AppendLine("SidebarRoot=" + SidebarRoot);
             sb.AppendLine("Recent=" + string.Join("|", _recentFiles));
             File.WriteAllText(SettingsPath, sb.ToString(), new UTF8Encoding(false));

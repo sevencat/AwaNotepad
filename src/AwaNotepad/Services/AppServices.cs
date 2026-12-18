@@ -23,6 +23,9 @@ public static class AppServices
     public static bool StartSoftware { get; private set; }
     public static State<bool> ToolbarVisible { get; } = new(true);
     public static State<bool> SidebarVisible { get; } = new(true);
+    public static State<bool> MarkdownPreviewVisible { get; } = new(false);
+    /// <summary>Editor pane's share of the workspace width when the Markdown preview is visible (0.15–0.85).</summary>
+    public static State<double> EditorPaneRatio { get; } = new(0.55);
     public static State<string> SidebarRoot { get; } = new(string.Empty);
     public static State<string> UiFont { get; } = new("Segoe UI");
 
@@ -92,6 +95,8 @@ public static class AppServices
         Documents.CreateInitialDocument();
         ToolbarVisible.Value = Preferences.ShowToolbar;
         SidebarVisible.Value = Preferences.ShowSidebar;
+        MarkdownPreviewVisible.Value = Preferences.MarkdownPreview;
+        EditorPaneRatio.Value = Preferences.EditorPaneRatio;
 
         string root = folders.Count > 0 ? folders[0] : Preferences.SidebarRoot;
         if (folders.Count == 0 && files.Count > 0)
@@ -129,6 +134,16 @@ public static class AppServices
         StartupFolders = folders;
         StartDark = explicitTheme ? dark : Preferences.DarkTheme;
         StartSoftware = software;
+    }
+
+    public static void SetMarkdownPreview(bool visible)
+    {
+        MarkdownPreviewVisible.Value = visible;
+        if (Preferences != null)
+        {
+            Preferences.MarkdownPreview = visible;
+            Preferences.Save();
+        }
     }
 
     public static void AttachWindow(Window? window, StorageProvider? storage, IDispatcher? dispatcher)
@@ -170,6 +185,8 @@ public static class AppServices
         CurrentNewTabHandler = null;
         ToolbarVisible.Value = true;
         SidebarVisible.Value = true;
+        MarkdownPreviewVisible.Value = false;
+        EditorPaneRatio.Value = 0.55;
         SidebarRoot.Value = string.Empty;
         UiFont.Value = "Segoe UI";
         Localization.SetLanguage(Localization.ZhCnCode);

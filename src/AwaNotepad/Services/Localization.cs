@@ -118,6 +118,9 @@ public static class Localization
         ["toolbar.goToLine"] = "转到行",
         ["toolbar.toggleTheme"] = "切换深色/浅色主题",
         ["toolbar.settings"] = "设置",
+        ["toolbar.markdownPreview"] = "Markdown 预览",
+        ["preview.title"] = "Markdown 预览",
+        ["preview.close"] = "关闭预览",
 
         ["status.position"] = "行 {0}，列 {1}",
         ["status.wrap"] = "自动换行",
@@ -299,6 +302,9 @@ public static class Localization
         ["toolbar.goToLine"] = "Go to line",
         ["toolbar.toggleTheme"] = "Toggle dark/light theme",
         ["toolbar.settings"] = "Settings",
+        ["toolbar.markdownPreview"] = "Markdown preview",
+        ["preview.title"] = "Markdown Preview",
+        ["preview.close"] = "Close preview",
 
         ["status.position"] = "Ln {0}, Col {1}",
         ["status.wrap"] = "Wrap",

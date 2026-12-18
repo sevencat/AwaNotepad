@@ -220,6 +220,22 @@ public partial class MainPage
         _ = ShowGoToLineDialogAsync();
     }
 
+    private string PreviewButtonClass()
+    {
+        return AppServices.MarkdownPreviewVisible.Value ? "tb-btn tb-btn-active" : "tb-btn";
+    }
+
+    private string PreviewLabelClass()
+    {
+        return AppServices.MarkdownPreviewVisible.Value ? "tb-label tb-label-active" : "tb-label";
+    }
+
+    private void ToggleMarkdownPreviewClick()
+    {
+        AppServices.SetMarkdownPreview(!AppServices.MarkdownPreviewVisible.Value);
+        FocusEditorSoon();
+    }
+
     private void ToggleThemeClick()
     {
         AppServices.Theme.Toggle();

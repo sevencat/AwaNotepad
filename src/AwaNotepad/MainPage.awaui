@@ -19,6 +19,8 @@
             <div class="tb-sep"></div>
             <div class="tb-btn" @onclick="() => ToggleWrapClick()"><text class="tb-icon">@Icon("wrap")</text></div>
             <div class="tb-btn" @onclick="() => GoToLineClick()"><text class="tb-icon">@Icon("goto")</text></div>
+            <div class="tb-sep"></div>
+            <div class="@PreviewButtonClass()" @onclick="() => ToggleMarkdownPreviewClick()"><text class="@PreviewLabelClass()">MD</text></div>
             <div style="flex:1"></div>
             <div class="tb-btn" @onclick="() => ToggleThemeClick()"><text class="tb-icon">@ThemeIcon()</text></div>
             <div class="tb-btn" @onclick="() => SettingsClick()"><text class="tb-icon">@Icon("settings")</text></div>
@@ -49,7 +51,7 @@
         {
             <FolderSidebar />
         }
-        <EditorHost />
+        <Workspace />
     </div>
 
     <StatusBar />
